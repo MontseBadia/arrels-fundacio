@@ -1,0 +1,13 @@
+version: 1
+
+# Tier 1 deterministic checks executed by `harness check`
+checks:
+  - name: typecheck
+    cmd: npm run typecheck
+    required: true
+  - name: unit-tests
+    cmd: npm test
+    required: true
+  - name: hexagonal-boundaries
+    cmd: "! grep -rnE \"from ['\\\"](better-sqlite3|next/|pdfkit|xlsx|@/backend/(infrastructure|.*/infrastructure))\" src/backend/*/domain src/backend/*/application 2>/dev/null"
+    required: true

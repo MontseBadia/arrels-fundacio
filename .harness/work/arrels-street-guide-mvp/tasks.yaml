@@ -1,0 +1,84 @@
+version: 1
+
+tasks:
+  - id: T1
+    title: "Fundación: proyecto Next.js, modelo de dominio, SQLite e importador Excel"
+    status: done
+    depends_on: []
+    topics:
+      - domain-model
+    spec: .harness/work/arrels-street-guide-mvp/specs/T1.feature
+    verify_mode: tier1
+    checks:
+      - typecheck
+      - unit-tests
+      - hexagonal-boundaries
+
+  - id: T2
+    title: "Backoffice API: auth, CRUD centros, formulario externo, cola ordenada por diff e histórico"
+    status: done
+    depends_on: [T1]
+    topics:
+      - domain-model
+      - backoffice
+    spec: .harness/work/arrels-street-guide-mvp/specs/T2.feature
+    verify_mode: bdd
+    checks:
+      - typecheck
+      - unit-tests
+      - hexagonal-boundaries
+
+  - id: T3
+    title: "Frontoffice API y PDF: catálogo público sin PII/internos y PDF B&N con mapa y QR"
+    status: done
+    depends_on: [T1]
+    topics:
+      - domain-model
+      - frontoffice
+    spec: .harness/work/arrels-street-guide-mvp/specs/T3.feature
+    verify_mode: bdd
+    checks:
+      - typecheck
+      - unit-tests
+      - hexagonal-boundaries
+
+  - id: T4
+    title: "Backoffice UI: login, bandeja por diff, comparativa, editor telefónico e ingesta externa"
+    status: done
+    depends_on: [T2]
+    topics:
+      - backoffice
+    spec: .harness/work/arrels-street-guide-mvp/specs/T4.feature
+    verify_mode: bdd
+    checks:
+      - typecheck
+      - unit-tests
+      - hexagonal-boundaries
+
+  - id: T5
+    title: "Frontoffice UI PWA: mapa dual, filtros en URL, Abierto ahora offline, /embed y modal PDF"
+    status: done
+    depends_on: [T3]
+    topics:
+      - frontoffice
+    spec: .harness/work/arrels-street-guide-mvp/specs/T5.feature
+    verify_mode: bdd
+    checks:
+      - typecheck
+      - unit-tests
+      - hexagonal-boundaries
+
+  - id: T6
+    title: "Integración E2E: build producción, smoke test completo de flujo y verificación final"
+    status: done
+    depends_on: [T4, T5]
+    topics:
+      - domain-model
+      - backoffice
+      - frontoffice
+    spec: .harness/work/arrels-street-guide-mvp/specs/T6.feature
+    verify_mode: bdd
+    checks:
+      - typecheck
+      - unit-tests
+      - hexagonal-boundaries

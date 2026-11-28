@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+.DS_Store
+.env
+.env.local
+coverage/
+tsconfig.tsbuildinfo
+.gemini/
