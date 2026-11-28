@@ -1,5 +1,8 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import QRCode from 'qrcode';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GET as getCatalogRoute } from '@/app/api/public/catalog/route';
 import {
   GET as getPdfRoute,
@@ -12,6 +15,12 @@ import type { Center, PublicCatalog } from '@/backend/catalog/domain/types';
 import { XlsxSpreadsheetReader } from '@/backend/infrastructure/excel/XlsxSpreadsheetReader';
 import { createFrontofficeContainer } from '@/backend/infrastructure/frontoffice-container';
 import { PdfKitGuideGenerator } from '@/backend/infrastructure/pdf/PdfKitGuideGenerator';
+import {
+  makeMercatorFrame,
+  projectMercator,
+  resetTileNetworkState,
+  tilesForFrame,
+} from '@/backend/infrastructure/pdf/pdf-tiles';
 import { SqliteCenterRepository } from '@/backend/infrastructure/persistence/sqlite/SqliteCenterRepository';
 import {
   closeSqliteDb,
@@ -243,10 +252,17 @@ function buildSeedCenters(): Array<{ center: Center; internal: Record<string, st
   ];
 }
 
-describe('T3 · Frontoffice API pública y generador PDF B&N con mapa y QR', () => {
+describe('T3 · Frontoffice API pública y generador PDF en color con mapa y QR', () => {
   const originalDbPath = process.env.DATABASE_PATH;
+  const originalTileDir = process.env.PDF_TILE_CACHE_DIR;
+  const originalTilesOffline = process.env.PDF_TILES_OFFLINE;
+  let tileDir = '';
 
   beforeAll(() => {
+    // Sin red ni caché de teselas: el PDF usa el mapa vectorial de respaldo (tests deterministas).
+    tileDir = mkdtempSync(path.join(os.tmpdir(), 'arrels-tiles-'));
+    process.env.PDF_TILE_CACHE_DIR = tileDir;
+    process.env.PDF_TILES_OFFLINE = '1';
     closeSqliteDb();
     process.env.DATABASE_PATH = ':memory:';
     const db = getSqliteDb();
@@ -268,6 +284,11 @@ describe('T3 · Frontoffice API pública y generador PDF B&N con mapa y QR', () 
 
   afterAll(() => {
     closeSqliteDb();
+    rmSync(tileDir, { recursive: true, force: true });
+    if (originalTileDir === undefined) delete process.env.PDF_TILE_CACHE_DIR;
+    else process.env.PDF_TILE_CACHE_DIR = originalTileDir;
+    if (originalTilesOffline === undefined) delete process.env.PDF_TILES_OFFLINE;
+    else process.env.PDF_TILES_OFFLINE = originalTilesOffline;
     if (originalDbPath === undefined) {
       delete process.env.DATABASE_PATH;
     } else {
@@ -342,7 +363,7 @@ describe('T3 · Frontoffice API pública y generador PDF B&N con mapa y QR', () 
     memDb.close();
   });
 
-  it('Scenario: Generación de PDF en modo full incluye fecha, mapa B&N, QR estático, fichas y Servicios Sociales', async () => {
+  it('Scenario: Generación de PDF en modo full incluye fecha, mapa con pictogramas, QR estático, fichas y Servicios Sociales', async () => {
     const res = await getPdfRoute(new Request('http://localhost/api/public/pdf?mode=full&lang=es'));
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('application/pdf');
@@ -357,19 +378,29 @@ describe('T3 · Frontoffice API pública y generador PDF B&N con mapa y QR', () 
     const text = extractPdfText(buf);
     expect(text).toContain('Arrels Fundaci');
     expect(text).toContain('#nadiedurmiendoenlacalle');
-    expect(text).toContain('Generado:');
+    expect(text).toContain('Sobrevivir en la calle en Barcelona');
+    expect(text).toContain('Generada el');
     // QR PNG embebido como objeto Image en PDFKit
     expect(rawPdf).toContain('/Subtype /Image');
-    // Mapa B&N con distritos de Barcelona y marcador #1
+    // Sin teselas: mapa vectorial de respaldo con distritos de Barcelona
     expect(text).toContain('CIUTAT VELLA');
-    expect(text).toContain('#1');
+    expect(text).toContain('Mapa de lugares');
     // Bloque Servicios Sociales y fichas
     expect(text).toContain('SIS');
     expect(text).toContain('SAIER');
     expect(text).toContain('CUESB');
+    expect(text).toContain('900 703 030');
     expect(text).toContain('Centre Raval Dutxes');
-    expect(text).toContain('MUJERES:');
-    expect(text).toContain('MASCOTAS:');
+    // Ficha agrupada por tema con indicadores de mujeres y animales en texto
+    expect(text).toContain('Ducha e higiene');
+    expect(text).toContain('Espacio u horario para mujeres');
+    expect(text).toContain('Animales: esperan en la puerta');
+    // Nada interno ni de derivación
+    expect(text).not.toContain('Voluntari Intern Secret');
+    expect(text).not.toContain('Albergue nocturno');
+    expect(text).not.toContain('Centro Inactivo Oculto');
+    // Pie con contacto de Arrels
+    expect(text).toContain('Riereta 24, 08001 Barcelona');
   });
 
   it('Scenario: Modo filtered con filtros restrictivos (0 centros) y modo selected mantienen siempre el bloque Servicios Sociales', async () => {
@@ -388,7 +419,8 @@ describe('T3 · Frontoffice API pública y generador PDF B&N con mapa y QR', () 
     expect(restrictiveText).toContain('SAIER');
     expect(restrictiveText).toContain('CUESB');
     expect(restrictiveText).toContain('#ningúdormintalcarrer');
-    expect(restrictiveText).toContain("Recursos d'accés directe (0)");
+    expect(restrictiveText).toContain('Llocs per temes (0)');
+    expect(restrictiveText).toContain('Cap lloc coincideix');
 
     // Filtro por distrito + servicio + mujeres + mascotas que sí coincide con Centre Raval Dutxes
     const matchedRes = await getPdfRoute(
@@ -423,6 +455,16 @@ describe('T3 · Frontoffice API pública y generador PDF B&N con mapa y QR', () 
     expect(selectedText).toContain('SIS');
     expect(selectedText).toContain('SAIER');
     expect(selectedText).toContain('CUESB');
+  });
+
+  it('Genera el PDF en inglés (lang=en) manteniendo Servicios Sociales', async () => {
+    const res = await getPdfRoute(new Request('http://localhost/api/public/pdf?mode=full&lang=en'));
+    expect(res.status).toBe(200);
+    const text = extractPdfText(Buffer.from(await res.arrayBuffer()));
+    expect(text).toContain('Surviving on the street in Barcelona');
+    expect(text).toContain('Social services');
+    expect(text).toContain('CUESB');
+    expect(text).toContain('Showers and hygiene');
   });
 
   it('GenerateGuidePdfUseCase evalúa openNow con horario Europe/Madrid y valida entradas HTTP', async () => {
@@ -470,5 +512,86 @@ describe('T3 · Frontoffice API pública y generador PDF B&N con mapa y QR', () 
       })
     );
     expect(badDistrictRes.status).toBe(400);
+  });
+
+  it('Proyección Mercator: las teselas cubren el mapa y los puntos caen en su tesela', () => {
+    const bounds = { minLat: 41.37, maxLat: 41.395, minLng: 2.15, maxLng: 2.19 };
+    const frame = makeMercatorFrame(bounds, 36, 100, 523, 400);
+    const tiles = tilesForFrame(frame, 15);
+    expect(tiles.length).toBeGreaterThan(0);
+    const minX = Math.min(...tiles.map((t) => t.px));
+    const minY = Math.min(...tiles.map((t) => t.py));
+    const maxX = Math.max(...tiles.map((t) => t.px + t.size));
+    const maxY = Math.max(...tiles.map((t) => t.py + t.size));
+    expect(minX).toBeLessThanOrEqual(36);
+    expect(minY).toBeLessThanOrEqual(100);
+    expect(maxX).toBeGreaterThanOrEqual(36 + 523);
+    expect(maxY).toBeGreaterThanOrEqual(100 + 400);
+    // Plaça de Catalunya (41.387, 2.170) está en la tesela z15 x=16581, y=12238
+    const [px, py] = projectMercator(frame, 41.387, 2.17);
+    const tile = tiles.find((t) => px >= t.px && px < t.px + t.size && py >= t.py && py < t.py + t.size);
+    expect(tile).toMatchObject({ z: 15, x: 16581, y: 12238 });
+  });
+
+  it('Con teselas disponibles dibuja el mapa base real, las guarda en caché y añade los créditos', async () => {
+    const png = await QRCode.toBuffer('tile', { type: 'png', width: 64, margin: 0 });
+    const cacheDir = mkdtempSync(path.join(os.tmpdir(), 'arrels-tiles-online-'));
+    const fetchMock = vi.fn(async () => new Response(new Uint8Array(png), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    process.env.PDF_TILE_CACHE_DIR = cacheDir;
+    delete process.env.PDF_TILES_OFFLINE;
+    resetTileNetworkState();
+    try {
+      const container = createFrontofficeContainer();
+      const buf = await container.generateGuidePdfUseCase.execute({ mode: 'full', lang: 'es' });
+      expect(fetchMock).toHaveBeenCalled();
+      const firstUrl = String((fetchMock.mock.calls[0] as unknown[])[0]);
+      expect(firstUrl).toMatch(/geoserveis\.icgc\.cat\/.*\/MON3857NW\/\d+\/\d+\/\d+\.png$/);
+      // Siempre en color: estilo `estandard`
+      expect(firstUrl).toContain('/mapa-base/wmts/estandard/MON3857NW/');
+      const text = extractPdfText(buf);
+      expect(text).toContain('Mapa base © ICGC');
+      // Con mapa real no se dibujan los distritos aproximados
+      expect(text).not.toContain('CIUTAT VELLA');
+      // Caché en disco: data/map-tiles/estandard/{z}/{x}/{y}.png
+      const zoomDirs = ['12', '13', '14', '15', '16'].filter((z) =>
+        existsSync(path.join(cacheDir, 'estandard', z)),
+      );
+      expect(zoomDirs.length).toBeGreaterThan(0);
+
+      // Segunda generación: todo sale de la caché, sin red
+      fetchMock.mockClear();
+      await container.generateGuidePdfUseCase.execute({ mode: 'full', lang: 'es' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      process.env.PDF_TILE_CACHE_DIR = tileDir;
+      process.env.PDF_TILES_OFFLINE = '1';
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Siempre en color (rojo Arrels): el antiguo parámetro color=bw se ignora sin romper los enlaces', async () => {
+    // #8A2003 en el flujo PDF (sin comprimir): 0.541176 0.12549 0.011765 scn
+    const arrelsRed = /0\.54117\d* 0\.12549\d* 0\.01176\d* (scn|SCN)/;
+    for (const qs of ['', '&color=bw', '&color=sepia']) {
+      const res = await getPdfRoute(new Request(`http://localhost/api/public/pdf?mode=full&lang=es${qs}`));
+      expect(res.status).toBe(200);
+      const buf = Buffer.from(await res.arrayBuffer());
+      expect(buf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+      expect(buf.toString('latin1')).toMatch(arrelsRed);
+    }
+
+    const post = await postPdfRoute(
+      new Request('http://localhost/api/public/pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'full', lang: 'es', color: 'bw' }),
+      }),
+    );
+    expect(post.status).toBe(200);
+    const postBuf = Buffer.from(await post.arrayBuffer());
+    expect(postBuf.toString('latin1')).toMatch(arrelsRed);
+    expect(extractPdfText(postBuf)).toContain('Sobrevivir en la calle en Barcelona');
   });
 });

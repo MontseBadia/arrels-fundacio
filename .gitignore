@@ -10,3 +10,6 @@ data/*.sqlite-shm
 coverage/
 tsconfig.tsbuildinfo
 .gemini/
+
+# Teselas del mapa base del PDF (caché, se regenera con npm run prefetch:pdf-tiles)
+data/map-tiles/

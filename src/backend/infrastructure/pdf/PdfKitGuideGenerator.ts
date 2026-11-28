@@ -1,738 +1,1158 @@
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import type {
-  PdfGeneratorPort,
-  PdfGuideRequest,
-} from '@/backend/catalog/domain/ports/PdfGeneratorPort';
+import type { PdfGeneratorPort, PdfGuideRequest } from '@/backend/catalog/domain/ports/PdfGeneratorPort';
 import type { PublicCenter, PublicService } from '@/backend/catalog/domain/types';
+import { getDistrictName } from '@/backend/shared/domain/value-objects/District';
+import type { Lang, ServiceCategory } from '@/backend/shared/domain/value-objects/Policies';
+import { CATEGORY_ORDER, getPdfCopy, type PdfCopy } from './pdf-copy';
 import {
-  BARCELONA_BOUNDS,
-  BARCELONA_DISTRICTS,
-  BARCELONA_MAJOR_ROADS,
-  getDistrictName,
-} from '@/backend/shared/domain/value-objects/District';
-import type { Lang } from '@/backend/shared/domain/value-objects/Policies';
-import { formatSchedule } from '@/backend/shared/domain/value-objects/Schedule';
-import {
-  APPOINTMENT_POLICY_LABELS,
-  CATEGORY_LABELS,
-  PET_POLICY_LABELS,
-  WOMEN_POLICY_LABELS,
-} from '@/lib/i18n/translations';
+  CENTER_ZONE,
+  drawGuideMap,
+  drawMapMarker,
+  drawMetroSymbol,
+  drawNumberBadge,
+  fitBounds,
+  inBounds,
+  type MapMarker,
+} from './pdf-map';
+import { drawCategoryPin, drawPin } from './pdf-pictograms';
+import { PDF_THEME, type PdfTheme } from './pdf-theme';
+import { loadBasemap } from './pdf-tiles';
+import { clip, formatCompactSchedule, formatDate, formatPhone, pdfSafe, prettyUrl } from './pdf-text';
 
-const PDF_COPY: Record<
-  Lang,
-  {
-    headerTitle: string;
-    slogan: string;
-    subtitle: string;
-    generatedLabel: string;
-    qrTitle: string;
-    mapTitle: string;
-    mapLegendMarker: string;
-    mapLegendSocial: string;
-    mapLegendRoads: string;
-    noCoordsNote: string;
-    socialTitle: string;
-    socialSubtitle: string;
-    socialFallback: string;
-    resourcesTitle: string;
-    noResources: string;
-    addressLabel: string;
-    transportLabel: string;
-    contactLabel: string;
-    scheduleLabel: string;
-    accessLabel: string;
-    womenLabel: string;
-    petsLabel: string;
-    locationsLabel: string;
-    notesLabel: string;
-    healthCardLabel: string;
-    continuationSuffix: string;
-    pageLabel: string;
+/* ------------------------------------------------------------------ */
+/* Medidas de página (A4 vertical, puntos)                             */
+/* ------------------------------------------------------------------ */
+const PAGE_W = 595.28;
+const PAGE_H = 841.89;
+const MARGIN_X = 36;
+const TOP_FIRST = 34;
+const TOP_NEXT = 58; // deja sitio a la cabecera corrida
+const BOTTOM = PAGE_H - 46; // pie de página debajo
+const CONTENT_W = PAGE_W - MARGIN_X * 2;
+const COL_GAP = 20;
+const COL_W = (CONTENT_W - COL_GAP) / 2;
+
+const INK = '#000000';
+const DARK = '#222222';
+const MID = '#555555';
+const LIGHT_RULE = '#BBBBBB';
+
+const BODY = 9;
+const LINE_GAP = 1.2;
+
+type Doc = PDFKit.PDFDocument;
+type IconKind = 'clock' | 'women' | 'pets' | 'phone' | 'route';
+
+function drawIcon(doc: Doc, kind: IconKind, x: number, y: number): void {
+  const s = 9;
+  doc.save();
+  if (kind === 'women') {
+    drawPin(doc, 'mujeres.png', 'M', x, y - 1, 10.5);
+  } else if (kind === 'pets') {
+    drawPin(doc, 'mascotas.png', 'A', x, y - 1, 10.5);
+  } else if (kind === 'clock') {
+    const cx = x + s / 2;
+    const cy = y + s / 2;
+    doc
+      .lineWidth(0.9)
+      .strokeColor(INK)
+      .circle(cx, cy, s / 2 - 0.3)
+      .stroke();
+    doc
+      .lineWidth(0.9)
+      .moveTo(cx, cy)
+      .lineTo(cx, cy - 2.6)
+      .moveTo(cx, cy)
+      .lineTo(cx + 2, cy + 0.6)
+      .stroke();
+  } else if (kind === 'phone') {
+    doc
+      .lineWidth(0.9)
+      .strokeColor(INK)
+      .roundedRect(x + 1.8, y, s - 3.6, s, 1.2)
+      .stroke();
+    doc
+      .moveTo(x + 3.6, y + s - 1.8)
+      .lineTo(x + s - 3.6, y + s - 1.8)
+      .stroke();
+  } else if (kind === 'route') {
+    doc
+      .circle(x + s / 2, y + s / 2 - 1, 2.6)
+      .lineWidth(0.9)
+      .strokeColor(INK)
+      .stroke();
+    doc
+      .moveTo(x + s / 2 - 2.4, y + s / 2)
+      .lineTo(x + s / 2, y + s)
+      .lineTo(x + s / 2 + 2.4, y + s / 2)
+      .stroke();
   }
-> = {
-  es: {
-    headerTitle: 'Arrels Fundació · Guía de Calle Barcelona',
-    slogan: '#nadiedurmiendoenlacalle',
-    subtitle: 'Recursos de acceso directo (sin derivación previa)',
-    generatedLabel: 'Generado',
-    qrTitle: 'Guía digital actualizada',
-    mapTitle: 'Mapa de Barcelona (recursos numerados)',
-    mapLegendMarker: 'Recurso numerado en las fichas',
-    mapLegendSocial: 'Servicios Sociales (SIS / SAIER / CUESB)',
-    mapLegendRoads: 'Ejes viarios principales',
-    noCoordsNote: 'Sin coordenadas en el mapa',
-    socialTitle: 'SERVICIOS SOCIALES DE REFERENCIA (SIS / SAIER / CUESB)',
-    socialSubtitle:
-      'Atención social y urgencias municipales. Bloque siempre incluido con independencia de los filtros.',
-    socialFallback:
-      'Urgencias sociales 24h (CUESB): 900 703 030 · Consulta SIS y SAIER en la guía digital.',
-    resourcesTitle: 'Recursos de acceso directo',
-    noResources:
-      'Ningún otro recurso coincide con los filtros aplicados. Recuerda que los Servicios Sociales de Referencia siguen disponibles arriba.',
-    addressLabel: 'Dirección',
-    transportLabel: 'Metro / Bus',
-    contactLabel: 'Contacto',
-    scheduleLabel: 'Horario',
-    accessLabel: 'Acceso',
-    womenLabel: 'Mujeres',
-    petsLabel: 'Mascotas',
-    locationsLabel: 'Puntos itinerantes',
-    notesLabel: 'Notas',
-    healthCardLabel: 'Requiere tarjeta sanitaria',
-    continuationSuffix: 'continuación',
-    pageLabel: 'Pág.',
-  },
-  ca: {
-    headerTitle: 'Arrels Fundació · Guia de Carrer Barcelona',
-    slogan: '#ningúdormintalcarrer',
-    subtitle: "Recursos d'accés directe (sense derivació prèvia)",
-    generatedLabel: 'Generat',
-    qrTitle: 'Guia digital actualitzada',
-    mapTitle: 'Mapa de Barcelona (recursos numerats)',
-    mapLegendMarker: 'Recurs numerat a les fitxes',
-    mapLegendSocial: 'Serveis Socials (SIS / SAIER / CUESB)',
-    mapLegendRoads: 'Eixos viaris principals',
-    noCoordsNote: 'Sense coordenades al mapa',
-    socialTitle: 'SERVEIS SOCIALS DE REFERÈNCIA (SIS / SAIER / CUESB)',
-    socialSubtitle:
-      'Atenció social i urgències municipals. Bloc sempre inclòs amb independència dels filtres.',
-    socialFallback:
-      'Urgències socials 24h (CUESB): 900 703 030 · Consulta SIS i SAIER a la guia digital.',
-    resourcesTitle: "Recursos d'accés directe",
-    noResources:
-      'Cap altre recurs coincideix amb els filtres aplicats. Recorda que els Serveis Socials de Referència segueixen disponibles a dalt.',
-    addressLabel: 'Adreça',
-    transportLabel: 'Metro / Bus',
-    contactLabel: 'Contacte',
-    scheduleLabel: 'Horari',
-    accessLabel: 'Horari i accés',
-    womenLabel: 'Dones',
-    petsLabel: 'Animals',
-    locationsLabel: 'Punts itinerants',
-    notesLabel: 'Notes',
-    healthCardLabel: 'Requereix targeta sanitària',
-    continuationSuffix: 'continuació',
-    pageLabel: 'Pàg.',
-  },
-};
-
-function formatGenerationTimestamp(date: Date, lang: Lang): string {
-  const locale = lang === 'ca' ? 'ca-ES' : 'es-ES';
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: 'Europe/Madrid',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
+  doc.restore();
 }
 
-function drawArrelsVectorLogo(doc: PDFKit.PDFDocument, x: number, y: number, size: number): void {
+function drawArrelsMark(doc: Doc, x: number, y: number, size: number, color = INK): void {
   const scale = size / 40;
   doc.save();
   doc.translate(x, y);
   doc.scale(scale);
-  doc.strokeColor('#000000').lineCap('round').lineJoin('round');
-
-  // Tejado / casa
-  doc.lineWidth(3.2).moveTo(6, 20).lineTo(20, 7).lineTo(34, 20).stroke();
-
-  // Tronco y ramas (arrels)
-  doc.lineWidth(2.6).moveTo(20, 14).lineTo(20, 34).stroke();
+  doc.strokeColor(color).lineCap('round').lineJoin('round');
+  doc.lineWidth(3.4).moveTo(5, 20).lineTo(20, 6).lineTo(35, 20).stroke();
+  doc.lineWidth(2.8).moveTo(20, 13).lineTo(20, 35).stroke();
   doc
-    .moveTo(12, 24)
-    .bezierCurveTo(12, 20, 16, 18, 20, 22)
-    .bezierCurveTo(24, 18, 28, 20, 28, 24)
+    .moveTo(11, 24)
+    .bezierCurveTo(11, 19.5, 16, 17.5, 20, 22)
+    .bezierCurveTo(24, 17.5, 29, 19.5, 29, 24)
     .stroke();
-  doc.moveTo(14, 33).bezierCurveTo(16, 29, 24, 29, 26, 33).stroke();
-
+  doc.moveTo(13, 34).bezierCurveTo(15, 29.5, 25, 29.5, 27, 34).stroke();
   doc.restore();
 }
 
-function drawBarcelonaMap(
-  doc: PDFKit.PDFDocument,
+/* ------------------------------------------------------------------ */
+/* Bloques de texto medibles                                            */
+/* ------------------------------------------------------------------ */
+interface TextLine {
+  text: string;
+  font: 'Helvetica' | 'Helvetica-Bold' | 'Helvetica-Oblique';
+  size: number;
+  color: string;
+  maxLines: number;
+  icon?: IconKind;
+  gapBefore?: number;
+}
+
+function lineBoxHeight(doc: Doc, line: TextLine, width: number): number {
+  doc.font(line.font).fontSize(line.size);
+  const opts = { width, lineGap: LINE_GAP };
+  const one = doc.heightOfString('Xg', opts);
+  const full = doc.heightOfString(line.text, opts);
+  return Math.min(full, one * line.maxLines + 0.1);
+}
+
+function renderLine(
+  doc: Doc,
+  line: TextLine,
   x: number,
   y: number,
   width: number,
-  height: number,
-  centers: PublicCenter[],
-  socialServices: PublicCenter[],
-  lang: Lang
-): { unmappedCount: number } {
-  const copy = PDF_COPY[lang];
-  const pad = 10;
-  const innerW = width - pad * 2;
-  const innerH = height - pad * 2;
-
-  const cosLat = Math.cos((41.39 * Math.PI) / 180);
-  const lngSpan = (BARCELONA_BOUNDS.maxLng - BARCELONA_BOUNDS.minLng) * cosLat;
-  const latSpan = BARCELONA_BOUNDS.maxLat - BARCELONA_BOUNDS.minLat;
-  const scale = Math.min(innerW / lngSpan, innerH / latSpan);
-
-  const drawnW = lngSpan * scale;
-  const drawnH = latSpan * scale;
-  const offsetX = x + pad + (innerW - drawnW) / 2;
-  const offsetY = y + pad + (innerH - drawnH) / 2;
-
-  const project = (lat: number, lng: number): [number, number] => {
-    const px = offsetX + (lng - BARCELONA_BOUNDS.minLng) * cosLat * scale;
-    const py = offsetY + (BARCELONA_BOUNDS.maxLat - lat) * scale;
-    return [px, py];
-  };
-
-  doc.save();
-  doc.rect(x, y, width, height).fillColor('#FAFAFA').fill();
-  doc.rect(x, y, width, height).clip();
-
-  // 1. Polígonos de los 10 distritos de Barcelona
-  for (const district of BARCELONA_DISTRICTS) {
-    if (district.polygon.length < 3) continue;
-    doc.save();
-    const [firstX, firstY] = project(district.polygon[0][0], district.polygon[0][1]);
-    doc.moveTo(firstX, firstY);
-    for (let i = 1; i < district.polygon.length; i++) {
-      const [px, py] = project(district.polygon[i][0], district.polygon[i][1]);
-      doc.lineTo(px, py);
-    }
-    doc.closePath();
-    doc.fillAndStroke('#F0F0F0', '#555555');
-    doc.restore();
-  }
-
-  // 2. Ejes viarios principales
-  doc.save();
-  doc.strokeColor('#888888').lineWidth(0.7).dash(3, { space: 2 });
-  for (const road of BARCELONA_MAJOR_ROADS) {
-    if (road.points.length < 2) continue;
-    const [sx, sy] = project(road.points[0][0], road.points[0][1]);
-    doc.moveTo(sx, sy);
-    for (let i = 1; i < road.points.length; i++) {
-      const [px, py] = project(road.points[i][0], road.points[i][1]);
-      doc.lineTo(px, py);
-    }
-    doc.stroke();
-  }
-  doc.undash();
-  doc.restore();
-
-  // 3. Etiquetas discretas de distrito
-  doc.save();
-  doc.font('Helvetica').fontSize(5.5).fillColor('#4A4A4A');
-  for (const district of BARCELONA_DISTRICTS) {
-    const [cx, cy] = project(district.centroid[0], district.centroid[1]);
-    doc.text(district.name.toUpperCase(), cx - 34, cy - 3, {
-      width: 68,
-      align: 'center',
-      lineBreak: false,
+  draw: boolean,
+  theme: PdfTheme = PDF_THEME,
+): number {
+  const iconW = line.icon ? 13 : 0;
+  const h = lineBoxHeight(doc, line, width - iconW);
+  if (draw) {
+    if (line.icon) drawIcon(doc, line.icon, x, y + 0.3);
+    doc.font(line.font).fontSize(line.size).fillColor(line.color);
+    doc.text(line.text, x + iconW, y, {
+      width: width - iconW,
+      height: h + 0.5,
+      ellipsis: true,
+      lineGap: LINE_GAP,
     });
   }
-  doc.restore();
+  return h;
+}
 
-  // 4. Marcadores cuadrados [S] para Servicios Sociales (si tienen coordenadas y no están ya en centers)
-  const centerIds = new Set(centers.map((c) => c.id));
-  for (const ss of socialServices) {
-    if (centerIds.has(ss.id)) continue;
-    if (typeof ss.latitude !== 'number' || typeof ss.longitude !== 'number') continue;
-    const [sx, sy] = project(ss.latitude, ss.longitude);
-    doc.save();
-    doc.rect(sx - 5.5, sy - 5.5, 11, 11).fillAndStroke('#FFFFFF', '#000000');
-    doc.font('Helvetica-Bold').fontSize(6.5).fillColor('#000000');
-    doc.text('S', sx - 5.5, sy - 3, { width: 11, align: 'center', lineBreak: false });
-    doc.restore();
+/* ------------------------------------------------------------------ */
+/* Contenido de cada ficha                                              */
+/* ------------------------------------------------------------------ */
+function serviceLabel(service: PublicService): string {
+  const parts = [service.name, ...service.subServices].map((p) => pdfSafe(p)).filter(Boolean);
+  const unique = [...new Set(parts)];
+  return clip(unique.join(', '), 90);
+}
+
+function accessLine(services: PublicService[], copy: PdfCopy): string {
+  const parts = new Set<string>();
+  for (const s of services) {
+    parts.add(copy.appointment[s.appointmentPolicy]);
+    if (s.healthCardRequired === true) parts.add(copy.healthCard);
+    if (s.waitingList === true) parts.add(copy.waitingList);
   }
+  // Solo notas cortas: una frase cortada a medias confunde más de lo que ayuda
+  const note = services
+    .map((s) => pdfSafe(s.appointmentNotes || s.documentationNotes))
+    .find((n) => n && n.length <= 48);
+  const base = [...parts].join(' · ');
+  return note ? `${base} · ${note}` : base;
+}
 
-  // 5. Marcadores circulares numerados (1, 2, 3...) en negro sólido con número blanco
-  let unmappedCount = 0;
-  centers.forEach((center, idx) => {
-    if (typeof center.latitude !== 'number' || typeof center.longitude !== 'number') {
-      unmappedCount++;
-      return;
-    }
-    const num = String(idx + 1);
-    const [mx, my] = project(center.latitude, center.longitude);
-    const radius = num.length >= 3 ? 6.8 : 6.0;
-
-    doc.save();
-    doc.circle(mx, my, radius + 1.2).fillColor('#FFFFFF').fill();
-    doc.circle(mx, my, radius).fillColor('#000000').fill();
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(num.length >= 3 ? 4.8 : 5.8)
-      .fillColor('#FFFFFF');
-    doc.text(num, mx - radius, my - (num.length >= 3 ? 2.4 : 2.8), {
-      width: radius * 2,
-      align: 'center',
-      lineBreak: false,
-    });
-    doc.restore();
+function buildEntryLines(center: PublicCenter, services: PublicService[], copy: PdfCopy): TextLine[] {
+  const lines: TextLine[] = [];
+  const district = getDistrictName(center.district);
+  lines.push({
+    text: `${pdfSafe(center.address)} · ${district}`,
+    font: 'Helvetica',
+    size: BODY,
+    color: DARK,
+    maxLines: 2,
   });
-
-  doc.restore(); // Quita clip
-
-  // Marco exterior del mapa
-  doc.save().strokeColor('#000000').lineWidth(1).rect(x, y, width, height).stroke().restore();
-
-  // Leyenda en B&N debajo del mapa
-  const legendY = y + height + 5;
-  doc.save();
-  doc.circle(x + 6, legendY + 4, 4.5).fillColor('#000000').fill();
-  doc.font('Helvetica-Bold').fontSize(5.5).fillColor('#FFFFFF');
-  doc.text('1', x + 1.5, legendY + 1.5, { width: 9, align: 'center', lineBreak: false });
-
-  doc.font('Helvetica').fontSize(7.5).fillColor('#111111');
-  let cursorX = x + 14;
-  doc.text(copy.mapLegendMarker, cursorX, legendY, { lineBreak: false });
-  cursorX += doc.widthOfString(copy.mapLegendMarker) + 14;
-
-  doc.rect(cursorX, legendY, 8, 8).fillAndStroke('#FFFFFF', '#000000');
-  doc.font('Helvetica-Bold').fontSize(5.5).fillColor('#000000');
-  doc.text('S', cursorX, legendY + 1.5, { width: 8, align: 'center', lineBreak: false });
-  cursorX += 12;
-
-  doc.font('Helvetica').fontSize(7.5).fillColor('#111111');
-  doc.text(copy.mapLegendSocial, cursorX, legendY, { lineBreak: false });
-  cursorX += doc.widthOfString(copy.mapLegendSocial) + 14;
-
-  doc
-    .strokeColor('#666666')
-    .lineWidth(0.8)
-    .dash(3, { space: 2 })
-    .moveTo(cursorX, legendY + 4)
-    .lineTo(cursorX + 14, legendY + 4)
-    .stroke();
-  doc.undash();
-  doc.text(copy.mapLegendRoads, cursorX + 18, legendY, { lineBreak: false });
-
-  if (unmappedCount > 0) {
-    doc.font('Helvetica-Oblique').fontSize(7).fillColor('#444444');
-    doc.text(`${copy.noCoordsNote}: ${unmappedCount}`, x, legendY + 11, {
-      width,
-      lineBreak: false,
+  if (center.publicTransport) {
+    lines.push({
+      text: `${copy.transport} ${clip(pdfSafe(center.publicTransport), 80)}`,
+      font: 'Helvetica',
+      size: BODY,
+      color: MID,
+      maxLines: 1,
     });
   }
-  doc.restore();
 
-  return { unmappedCount };
-}
-
-function buildContactLine(center: PublicCenter): string {
-  const parts: string[] = [];
-  if (center.publicPhone) parts.push(`Tel: ${center.publicPhone}`);
-  if (center.publicEmail) parts.push(center.publicEmail);
-  if (center.publicWebsite) parts.push(center.publicWebsite);
-  return parts.join(' · ');
-}
-
-function ensureSpace(doc: PDFKit.PDFDocument, neededHeight: number): boolean {
-  const pageBottom = doc.page.height - doc.page.margins.bottom;
-  if (doc.y + neededHeight > pageBottom) {
-    doc.addPage();
-    return true;
-  }
-  return false;
-}
-
-function renderSocialServicesBlock(
-  doc: PDFKit.PDFDocument,
-  socialServices: PublicCenter[],
-  lang: Lang,
-  left: number,
-  width: number
-): void {
-  const copy = PDF_COPY[lang];
-  ensureSpace(doc, 95);
-
-  const headerY = doc.y;
-  doc.save();
-  doc.rect(left, headerY, width, 20).fillColor('#111111').fill();
-  doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#FFFFFF');
-  doc.text(copy.socialTitle, left + 8, headerY + 5, { width: width - 16, lineBreak: false });
-  doc.restore();
-
-  doc.y = headerY + 23;
-  doc.font('Helvetica-Oblique').fontSize(8).fillColor('#333333');
-  doc.text(copy.socialSubtitle, left + 2, doc.y, { width: width - 4 });
-  doc.moveDown(0.35);
-
-  if (socialServices.length === 0) {
-    const boxY = doc.y;
-    doc.save();
-    doc.rect(left, boxY, width, 26).fillAndStroke('#F4F4F4', '#000000');
-    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#000000');
-    doc.text(copy.socialFallback, left + 8, boxY + 8, { width: width - 16 });
-    doc.restore();
-    doc.y = boxY + 32;
-    return;
-  }
-
-  for (const center of socialServices) {
-    ensureSpace(doc, 54);
-    const startY = doc.y;
-    const contact = buildContactLine(center);
-    const districtName = getDistrictName(center.district);
-
-    // Barra lateral gruesa B&N para destacar cada recurso de Servicios Sociales
-    doc.save();
-    doc.font('Helvetica-Bold').fontSize(9).fillColor('#000000');
-    doc.text(`[${center.socialServicesBlock}] ${center.name}`, left + 10, startY + 2, {
-      width: width - 16,
+  const multi = services.length > 1;
+  for (const s of services) {
+    const sched = formatCompactSchedule(s.schedule, copy, multi ? 70 : 90);
+    const label = multi ? serviceLabel(s) : '';
+    lines.push({
+      text: label ? `${label}: ${sched}` : sched,
+      font: 'Helvetica-Bold',
+      size: BODY,
+      color: INK,
+      maxLines: multi ? 3 : 2,
+      icon: 'clock',
+      gapBefore: 1.5,
     });
-
-    doc.font('Helvetica').fontSize(8).fillColor('#1D1D1B');
-    doc.text(`${center.address} (${districtName})`, left + 10, doc.y, { width: width - 16 });
-
-    const metaParts: string[] = [];
-    if (center.publicTransport) metaParts.push(`${copy.transportLabel}: ${center.publicTransport}`);
-    if (contact) metaParts.push(contact);
-    if (metaParts.length > 0) {
-      doc.text(metaParts.join(' · '), left + 10, doc.y, { width: width - 16 });
-    }
-
-    if (center.services.length > 0) {
-      const summaries = center.services.slice(0, 3).map((s) => {
-        const cat = CATEGORY_LABELS[lang][s.category];
-        const sched = formatSchedule(s.schedule, lang);
-        return `${cat}: ${sched}`;
+  }
+  if (!multi) {
+    const offer = serviceLabel(services[0]);
+    const note = pdfSafe(services[0].publicNotes);
+    const text = [offer, note].filter(Boolean).join(' · ');
+    if (text) {
+      lines.push({
+        text: clip(text, 90),
+        font: 'Helvetica-Oblique',
+        size: BODY,
+        color: DARK,
+        maxLines: 1,
       });
-      doc.font('Helvetica').fontSize(7.5).fillColor('#333333');
-      doc.text(summaries.join(' | '), left + 10, doc.y, { width: width - 16 });
     }
-
-    const endY = doc.y + 4;
-    doc.rect(left, startY, 3, endY - startY).fillColor('#000000').fill();
-    doc
-      .strokeColor('#CCCCCC')
-      .lineWidth(0.5)
-      .moveTo(left + 4, endY)
-      .lineTo(left + width, endY)
-      .stroke();
-    doc.restore();
-
-    doc.y = endY + 4;
   }
-}
 
-function renderServiceDetail(
-  doc: PDFKit.PDFDocument,
-  service: PublicService,
-  lang: Lang,
-  left: number,
-  width: number,
-  centerNumber: number,
-  centerName: string
-): void {
-  const copy = PDF_COPY[lang];
-  const didBreak = ensureSpace(doc, 54);
-  if (didBreak) {
-    doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#444444');
-    doc.text(`#${centerNumber} ${centerName} (${copy.continuationSuffix})`, left, doc.y, {
-      width,
+  for (const s of services) {
+    if (s.locations && s.locations.length > 0) {
+      const locs = s.locations
+        .map((l) => pdfSafe(`${l.label ? `${l.label}: ` : ''}${l.address}`))
+        .filter(Boolean)
+        .join(' | ');
+      lines.push({
+        text: `${copy.itinerant} ${clip(locs, 160)}`,
+        font: 'Helvetica',
+        size: BODY,
+        color: DARK,
+        maxLines: 3,
+        icon: 'route',
+      });
+      break;
+    }
+  }
+
+  const women = services.find((s) => s.womenPolicy !== 'none');
+  if (women && women.womenPolicy !== 'none') {
+    let text = copy.women[women.womenPolicy];
+    if (women.womenSchedule && (women.womenSchedule.slots?.length || women.womenSchedule.is24h)) {
+      text += `: ${formatCompactSchedule(women.womenSchedule, copy, 60)}`;
+    } else if (women.womenNotes) {
+      text += ` (${clip(pdfSafe(women.womenNotes), 70)})`;
+    }
+    lines.push({
+      text,
+      font: 'Helvetica',
+      size: BODY,
+      color: INK,
+      maxLines: 2,
+      icon: 'women',
     });
-    doc.moveDown(0.2);
   }
 
-  const catLabel = CATEGORY_LABELS[lang][service.category];
-  const titleParts = [`• ${catLabel}`];
-  if (service.name && service.name.toLowerCase() !== catLabel.toLowerCase()) {
-    titleParts.push(`— ${service.name}`);
-  }
-  if (service.subServices.length > 0) {
-    titleParts.push(`(${service.subServices.slice(0, 4).join(', ')})`);
+  const pets = services.find((s) => s.petPolicy !== 'not_allowed');
+  if (pets) {
+    let text = copy.pets[pets.petPolicy];
+    if (pets.petNotes) text += ` (${clip(pdfSafe(pets.petNotes), 60)})`;
+    lines.push({
+      text,
+      font: 'Helvetica',
+      size: BODY,
+      color: INK,
+      maxLines: 2,
+      icon: 'pets',
+    });
   }
 
-  doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#000000');
-  doc.text(titleParts.join(' '), left + 6, doc.y, { width: width - 12 });
-
-  doc.font('Helvetica').fontSize(8).fillColor('#1D1D1B');
-  doc.text(`${copy.scheduleLabel}: ${formatSchedule(service.schedule, lang)}`, left + 14, doc.y, {
-    width: width - 20,
+  const phone = formatPhone(center.publicPhone);
+  const access = accessLine(services, copy);
+  lines.push({
+    text: phone ? `${copy.phone} ${phone} · ${access}` : access,
+    font: 'Helvetica',
+    size: BODY,
+    color: DARK,
+    maxLines: 1,
+    icon: phone ? 'phone' : undefined,
   });
 
-  const accessParts = [APPOINTMENT_POLICY_LABELS[lang][service.appointmentPolicy]];
-  if (service.appointmentNotes) accessParts.push(service.appointmentNotes);
-  if (service.healthCardRequired === true) accessParts.push(copy.healthCardLabel);
-  if (service.documentationNotes) accessParts.push(service.documentationNotes);
-  doc.text(`${copy.accessLabel}: ${accessParts.join(' · ')}`, left + 14, doc.y, {
-    width: width - 20,
-  });
-
-  // Indicadores explícitos en texto para Mujeres y Mascotas (nunca solo color)
-  const womenText = WOMEN_POLICY_LABELS[lang][service.womenPolicy];
-  const womenExtras: string[] = [];
-  if (service.womenSchedule && service.womenPolicy !== 'none') {
-    womenExtras.push(formatSchedule(service.womenSchedule, lang));
-  }
-  if (service.womenNotes) womenExtras.push(service.womenNotes);
-
-  const petText = PET_POLICY_LABELS[lang][service.petPolicy];
-  const petExtras: string[] = [];
-  if (service.petNotes) petExtras.push(service.petNotes);
-
-  const policyLine =
-    `[${copy.womenLabel.toUpperCase()}: ${womenText}${womenExtras.length ? ` (${womenExtras.join('; ')})` : ''}]  ` +
-    `[${copy.petsLabel.toUpperCase()}: ${petText}${petExtras.length ? ` (${petExtras.join('; ')})` : ''}]`;
-
-  doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#111111');
-  doc.text(policyLine, left + 14, doc.y, { width: width - 20 });
-
-  if (service.locations && service.locations.length > 0) {
-    const locSummary = service.locations
-      .map((l) => `${l.label ? `${l.label}: ` : ''}${l.address}`)
-      .join(' | ');
-    doc.font('Helvetica').fontSize(7.5).fillColor('#333333');
-    doc.text(`${copy.locationsLabel}: ${locSummary}`, left + 14, doc.y, { width: width - 20 });
-  }
-
-  if (service.publicNotes) {
-    doc.font('Helvetica-Oblique').fontSize(7.5).fillColor('#333333');
-    doc.text(`${copy.notesLabel}: ${service.publicNotes}`, left + 14, doc.y, { width: width - 20 });
-  }
-
-  doc.moveDown(0.2);
+  return lines;
 }
 
-function renderCenterCard(
-  doc: PDFKit.PDFDocument,
+const BADGE_COL = 24;
+
+function renderEntry(
+  doc: Doc,
+  num: number,
   center: PublicCenter,
-  index: number,
-  lang: Lang,
-  left: number,
-  width: number
-): void {
-  const copy = PDF_COPY[lang];
-  const num = index + 1;
-  ensureSpace(doc, 105);
+  lines: TextLine[],
+  x: number,
+  y: number,
+  width: number,
+  draw: boolean,
+  theme: PdfTheme = PDF_THEME,
+): number {
+  const textX = x + BADGE_COL;
+  const textW = width - BADGE_COL;
+  const nameLine: TextLine = {
+    text: pdfSafe(center.name),
+    font: 'Helvetica-Bold',
+    size: 10.5,
+    color: INK,
+    maxLines: 2,
+  };
+  let cy = y;
+  if (draw) drawNumberBadge(doc, num, x + 9, y + 6.2, num >= 100 ? 9.4 : 8.6, 1, theme.marker);
+  cy += renderLine(doc, nameLine, textX, cy, textW, draw, theme) + 1;
+  for (const line of lines) {
+    cy += line.gapBefore ?? 0;
+    cy += renderLine(doc, line, textX, cy, textW, draw, theme) + 0.6;
+  }
+  return Math.max(cy - y, 20);
+}
 
-  const headerY = doc.y;
-  const districtName = getDistrictName(center.district);
+/* ------------------------------------------------------------------ */
+/* Flujo a dos columnas                                                 */
+/* ------------------------------------------------------------------ */
+class ColumnFlow {
+  col = 0;
+  y: number;
+  top: number;
+  private pageTops = new Map<number, { top: number; bottom: number[] }>();
 
-  doc.save();
-  doc.rect(left, headerY, width, 19).fillAndStroke('#EAEAEA', '#000000');
+  constructor(
+    private readonly doc: Doc,
+    top: number,
+    private readonly onNewColumn: () => void,
+  ) {
+    this.top = top;
+    this.y = top;
+    this.track();
+  }
 
-  // Badge numerado en negro sólido con número blanco
-  const badgeW = num >= 100 ? 28 : 22;
-  doc.rect(left + 3, headerY + 2.5, badgeW, 14).fillColor('#000000').fill();
-  doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#FFFFFF');
-  doc.text(`#${num}`, left + 3, headerY + 5, { width: badgeW, align: 'center', lineBreak: false });
+  get x(): number {
+    return MARGIN_X + this.col * (COL_W + COL_GAP);
+  }
 
-  // Nombre del recurso y distrito
-  const nameX = left + badgeW + 8;
-  const districtW = 125;
-  doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#000000');
-  doc.text(center.name, nameX, headerY + 4.5, {
-    width: width - badgeW - districtW - 16,
-    ellipsis: true,
+  get page(): number {
+    const r = this.doc.bufferedPageRange();
+    return r.start + r.count - 1;
+  }
+
+  private track(): void {
+    const entry = this.pageTops.get(this.page) ?? {
+      top: this.top,
+      bottom: [this.top, this.top],
+    };
+    entry.bottom[this.col] = Math.max(entry.bottom[this.col] ?? this.top, this.y);
+    this.pageTops.set(this.page, entry);
+  }
+
+  advance(h: number): void {
+    this.y += h;
+    this.track();
+  }
+
+  fits(h: number): boolean {
+    return this.y + h <= BOTTOM;
+  }
+
+  nextColumn(): void {
+    if (this.col === 0) {
+      this.col = 1;
+      this.y = this.top;
+    } else {
+      this.doc.addPage();
+      this.col = 0;
+      this.top = TOP_NEXT;
+      this.y = TOP_NEXT;
+    }
+    this.track();
+    this.onNewColumn();
+  }
+
+  ensure(h: number): void {
+    if (!this.fits(h)) this.nextColumn();
+  }
+
+  /** Línea vertical fina entre columnas, solo donde hay contenido en la derecha. */
+  drawSeparators(): void {
+    const current = this.page;
+    for (const [page, info] of this.pageTops) {
+      const rightBottom = info.bottom[1] ?? info.top;
+      if (rightBottom <= info.top + 2) continue;
+      this.doc.switchToPage(page);
+      const lx = MARGIN_X + COL_W + COL_GAP / 2;
+      this.doc.save();
+      this.doc
+        .lineWidth(0.5)
+        .strokeColor(LIGHT_RULE)
+        .moveTo(lx, info.top)
+        .lineTo(lx, Math.max(rightBottom, info.bottom[0]))
+        .stroke();
+      this.doc.restore();
+    }
+    this.doc.switchToPage(current);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Bloques de página                                                    */
+/* ------------------------------------------------------------------ */
+function drawSectionTitle(doc: Doc, theme: PdfTheme, text: string, y: number, sub?: string): number {
+  doc.font('Helvetica-Bold').fontSize(14).fillColor(INK);
+  doc.text(text, MARGIN_X, y, { width: CONTENT_W, lineBreak: false });
+  let ny = y + 18;
+  if (sub) {
+    doc.font('Helvetica').fontSize(BODY).fillColor(MID);
+    doc.text(sub, MARGIN_X, ny - 1, { width: CONTENT_W });
+    ny = doc.y + 2;
+  }
+  doc
+    .lineWidth(1.6)
+    .strokeColor(theme.accent)
+    .moveTo(MARGIN_X, ny)
+    .lineTo(MARGIN_X + CONTENT_W, ny)
+    .stroke();
+  return ny + 10;
+}
+
+interface HeaderInfo {
+  copy: PdfCopy;
+  generatedAt: Date;
+  qr: Buffer;
+  guideUrl: string;
+  summary: string;
+  theme: PdfTheme;
+}
+
+function drawCoverHeader(doc: Doc, info: HeaderInfo): number {
+  const { copy, theme } = info;
+  const top = TOP_FIRST;
+  const qrSize = 84;
+  const qrX = MARGIN_X + CONTENT_W - qrSize;
+  const textW = CONTENT_W - qrSize - 20;
+
+  drawArrelsMark(doc, MARGIN_X, top, 30, theme.accent);
+  doc.font('Helvetica-Bold').fontSize(10).fillColor(theme.accent);
+  doc.text(copy.brand.toUpperCase(), MARGIN_X + 36, top + 5, {
+    characterSpacing: 1.2,
     lineBreak: false,
   });
+  doc.font('Helvetica').fontSize(8.5).fillColor(MID);
+  doc.text(copy.slogan, MARGIN_X + 36, top + 18, { lineBreak: false });
 
-  doc.font('Helvetica-Bold').fontSize(8).fillColor('#222222');
-  doc.text(districtName, left + width - districtW - 6, headerY + 5.5, {
-    width: districtW,
+  doc.font('Helvetica-Bold').fontSize(23).fillColor(INK);
+  doc.text(copy.title, MARGIN_X, top + 42, { width: textW });
+  let y = doc.y + 3;
+  doc.font('Helvetica').fontSize(10.5).fillColor(DARK);
+  doc.text(copy.subtitle, MARGIN_X, y, { width: textW });
+  y = doc.y + 5;
+  doc.font('Helvetica-Bold').fontSize(BODY).fillColor(INK);
+  const meta = `${copy.generatedOn} ${formatDate(info.generatedAt, copy.locale)}`;
+  doc.text(meta, MARGIN_X, y, { continued: true });
+  doc.font('Helvetica').fillColor(DARK).text(`   ·   ${copy.thisCopy}: ${info.summary}`, { width: textW });
+  const textBottom = doc.y;
+
+  // QR
+  doc.image(info.qr, qrX, top, { width: qrSize, height: qrSize });
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK);
+  doc.text(copy.qrTitle, qrX - 14, top + qrSize + 2, {
+    width: qrSize + 28,
+    align: 'center',
+  });
+  doc.font('Helvetica').fontSize(7).fillColor(MID);
+  doc.text(copy.qrHint, qrX - 14, doc.y, {
+    width: qrSize + 28,
+    align: 'center',
+  });
+  doc.text(prettyUrl(info.guideUrl), qrX - 20, doc.y, {
+    width: qrSize + 40,
+    align: 'center',
+  });
+  const qrBottom = doc.y;
+
+  y = Math.max(textBottom, qrBottom) + 8;
+  doc
+    .lineWidth(2)
+    .strokeColor(theme.accent)
+    .moveTo(MARGIN_X, y)
+    .lineTo(MARGIN_X + CONTENT_W, y)
+    .stroke();
+  y += 10;
+
+  // Cómo usar la guía: 3 pasos en fila
+  doc.font('Helvetica-Bold').fontSize(10).fillColor(INK);
+  doc.text(copy.howTitle, MARGIN_X, y, { lineBreak: false });
+  y += 15;
+  const stepW = (CONTENT_W - 2 * 14) / 3;
+  let stepsBottom = y;
+  copy.howSteps.forEach((step, i) => {
+    const sx = MARGIN_X + i * (stepW + 14);
+    doc.save();
+    doc.circle(sx + 8, y + 7, 7.5).fillColor(theme.accent).fill();
+    doc.font('Helvetica-Bold').fontSize(9).fillColor('#FFFFFF');
+    doc.text(String(i + 1), sx, y + 3.5, {
+      width: 16,
+      align: 'center',
+      lineBreak: false,
+    });
+    doc.restore();
+    doc.font('Helvetica').fontSize(BODY).fillColor(INK);
+    doc.text(step, sx + 21, y, { width: stepW - 21, lineGap: LINE_GAP });
+    stepsBottom = Math.max(stepsBottom, doc.y);
+  });
+  return stepsBottom + 10;
+}
+
+const LEGEND_MARKER = { pinH: 13, badgeH: 8, fontSize: 6.2 };
+/** Alto de la fila de leyenda bajo cada mapa (el marcador de ejemplo es pin + número). */
+const LEGEND_ROW_H = 21;
+
+function drawMapLegend(
+  doc: Doc,
+  theme: PdfTheme,
+  copy: PdfCopy,
+  y: number,
+  withMetro: boolean,
+  unmapped: number,
+  sampleCategory: ServiceCategory = 'alimentacion',
+): number {
+  // Todo en una fila: si el texto no cabe (idioma, metro), se reduce un poco el cuerpo de letra
+  doc.font('Helvetica').fontSize(8.5);
+  const texts = [copy.legendNumber, ...(withMetro ? [copy.legendMetro] : []), copy.iconsLegend.women, copy.iconsLegend.pets];
+  const needed = texts.reduce((sum, t) => sum + doc.widthOfString(t), 0) + 17 + 13 + 13 + (withMetro ? 11 : 0) + 16 * 3;
+  const fs = Math.max(7, Math.min(8.5, (8.5 * (CONTENT_W - 60)) / (needed - 60)));
+  const gap = fs < 8.5 ? 12 : 16;
+
+  let x = MARGIN_X;
+  const ty = y + 4.5 + (8.5 - fs) * 0.4; // texto centrado con el marcador de ejemplo
+  // Pictograma real con su número, como en el mapa (punta del pin = ubicación)
+  drawMapMarker(doc, { num: 7, category: sampleCategory }, x + 7, y + 13, LEGEND_MARKER, theme);
+  doc.font('Helvetica').fontSize(fs).fillColor(INK);
+  doc.text(copy.legendNumber, x + 17, ty, { lineBreak: false });
+  x += 17 + doc.widthOfString(copy.legendNumber) + gap;
+  if (withMetro) {
+    drawMetroSymbol(doc, x + 4, ty + 4, 7);
+    doc.font('Helvetica').fontSize(fs).fillColor(INK);
+    doc.text(copy.legendMetro, x + 11, ty, { lineBreak: false });
+    x += 11 + doc.widthOfString(copy.legendMetro) + gap;
+  }
+  drawIcon(doc, 'women', x, ty - 1);
+  doc.font('Helvetica').fontSize(fs).fillColor(INK);
+  doc.text(copy.iconsLegend.women, x + 13, ty, { lineBreak: false });
+  x += 13 + doc.widthOfString(copy.iconsLegend.women) + gap;
+  drawIcon(doc, 'pets', x, ty - 1);
+  doc.text(copy.iconsLegend.pets, x + 13, ty, { lineBreak: false });
+  let ny = y + LEGEND_ROW_H;
+  if (unmapped > 0) {
+    doc.font('Helvetica-Oblique').fontSize(8).fillColor(MID);
+    doc.text(copy.noCoords(unmapped), MARGIN_X, ny, { lineBreak: false });
+    ny += 11;
+  }
+  return ny;
+}
+
+function drawEmergencyStrip(doc: Doc, theme: PdfTheme, copy: PdfCopy, y: number): number {
+  const h = 34;
+  doc.save();
+  doc.rect(MARGIN_X, y, CONTENT_W, h).fillColor(theme.soft).fill();
+  doc.lineWidth(2).strokeColor(theme.stripBorder).rect(MARGIN_X, y, CONTENT_W, h).stroke();
+  doc.font('Helvetica-Bold').fontSize(11).fillColor(INK);
+  doc.text(copy.emergencyLabel, MARGIN_X + 12, y + 11.5, { lineBreak: false });
+  const labelW = doc.widthOfString(copy.emergencyLabel);
+  doc.font('Helvetica-Bold').fontSize(19).fillColor(theme.accent);
+  doc.text('900 703 030', MARGIN_X + 22 + labelW, y + 8, { lineBreak: false });
+  doc.font('Helvetica').fontSize(10).fillColor(DARK);
+  doc.text(copy.emergencyOther, MARGIN_X, y + 12, {
+    width: CONTENT_W - 12,
     align: 'right',
     lineBreak: false,
   });
   doc.restore();
+  return y + h;
+}
 
-  doc.y = headerY + 23;
+const SOCIAL_ORDER = ['CUESB', 'SIS', 'SAIER'];
+const SOCIAL_PAD = 12;
+const SOCIAL_INNER_W = CONTENT_W - SOCIAL_PAD * 2;
+const SOCIAL_COL_W = (SOCIAL_INNER_W - 18) / 2;
+const SOCIAL_HOTLINE_H = 32;
 
-  // Datos de ubicación y contacto
-  doc.font('Helvetica').fontSize(8.2).fillColor('#111111');
-  const fullAddress = `${center.address}${center.postalCode ? `, ${center.postalCode}` : ''}, ${center.city || 'Barcelona'} (${districtName})`;
-  doc.text(`${copy.addressLabel}: ${fullAddress}`, left + 4, doc.y, { width: width - 8 });
-
+function socialEntryLines(center: PublicCenter, copy: PdfCopy): TextLine[] {
+  const lines: TextLine[] = [];
+  const block = center.socialServicesBlock;
+  lines.push({
+    text: `${pdfSafe(center.address)} · ${getDistrictName(center.district)}`,
+    font: 'Helvetica',
+    size: BODY,
+    color: DARK,
+    maxLines: 1,
+  });
   if (center.publicTransport) {
-    doc.text(`${copy.transportLabel}: ${center.publicTransport}`, left + 4, doc.y, {
-      width: width - 8,
+    lines.push({
+      text: `${copy.transport} ${clip(pdfSafe(center.publicTransport), 70)}`,
+      font: 'Helvetica',
+      size: BODY,
+      color: MID,
+      maxLines: 1,
     });
   }
+  const phone = formatPhone(center.publicPhone) || (block === 'CUESB' ? '900 703 030' : '');
+  const schedules = [...new Set(center.services.map((s) => formatCompactSchedule(s.schedule, copy, 70)))];
+  const sched = schedules.length > 0 ? clip(schedules.join(' · '), 90) : copy.askSchedule;
+  lines.push({
+    text: phone ? `${copy.phone} ${phone} · ${sched}` : sched,
+    font: 'Helvetica',
+    size: BODY,
+    color: INK,
+    maxLines: 2,
+    icon: phone ? 'phone' : 'clock',
+  });
+  return lines;
+}
 
-  const contact = buildContactLine(center);
-  if (contact) {
-    doc.text(`${copy.contactLabel}: ${contact}`, left + 4, doc.y, { width: width - 8 });
+function drawTag(doc: Doc, tag: string, x: number, y: number, draw: boolean, fill = INK): number {
+  doc.font('Helvetica-Bold').fontSize(7.5);
+  const tagW = doc.widthOfString(tag) + 8;
+  if (draw) {
+    doc.save();
+    doc
+      .rect(x, y + 0.5, tagW, 11)
+      .fillColor(fill)
+      .fill();
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#FFFFFF');
+    doc.text(tag, x, y + 2.6, { width: tagW, align: 'center', lineBreak: false });
+    doc.restore();
+  }
+  return tagW;
+}
+
+function renderSocialEntry(
+  doc: Doc,
+  center: PublicCenter,
+  copy: PdfCopy,
+  x: number,
+  y: number,
+  w: number,
+  draw: boolean,
+  theme: PdfTheme = PDF_THEME,
+): number {
+  const tag = center.socialServicesBlock === 'none' ? '' : center.socialServicesBlock;
+  const tagW = tag ? drawTag(doc, tag, x, y, draw, theme.social) + 5 : 0;
+  let cy = y;
+  cy +=
+    renderLine(
+      doc,
+      { text: pdfSafe(center.name), font: 'Helvetica-Bold', size: 10, color: INK, maxLines: 2 },
+      x + tagW,
+      cy,
+      w - tagW,
+      draw,
+      theme,
+    ) + 1.5;
+  for (const line of socialEntryLines(center, copy)) {
+    cy += renderLine(doc, line, x, cy, w, draw, theme) + 0.8;
+  }
+  return cy - y;
+}
+
+interface SocialLayout {
+  rows: Array<{ items: PublicCenter[]; h: number }>;
+  headH: number;
+  introH: number;
+  totalH: number;
+}
+
+function sortSocial(social: PublicCenter[]): PublicCenter[] {
+  return [...social].sort((a, b) => {
+    const ia = SOCIAL_ORDER.indexOf(a.socialServicesBlock);
+    const ib = SOCIAL_ORDER.indexOf(b.socialServicesBlock);
+    return (ia < 0 ? 9 : ia) - (ib < 0 ? 9 : ib) || a.name.localeCompare(b.name);
+  });
+}
+
+function measureSocialBlock(doc: Doc, social: PublicCenter[], copy: PdfCopy): SocialLayout {
+  const sorted = sortSocial(social);
+  const rows: SocialLayout['rows'] = [];
+  for (let i = 0; i < sorted.length; i += 2) {
+    const items = sorted.slice(i, i + 2);
+    const h = Math.max(...items.map((c) => renderSocialEntry(doc, c, copy, 0, 0, SOCIAL_COL_W, false)));
+    rows.push({ items, h });
+  }
+  doc.font('Helvetica').fontSize(BODY);
+  const introH = doc.heightOfString(copy.socialIntro, { width: SOCIAL_INNER_W });
+  const fallbackH = social.length === 0 ? 30 : 0;
+  const headH = SOCIAL_PAD + 20 + introH + 6 + 16 + 8 + SOCIAL_HOTLINE_H + 12 + fallbackH;
+  const rowsH = rows.reduce((s, r) => s + r.h + 9, 0);
+  return { rows, headH, introH, totalH: headH + rowsH + 2 };
+}
+
+function drawSocialBlock(
+  doc: Doc,
+  theme: PdfTheme,
+  social: PublicCenter[],
+  copy: PdfCopy,
+  startY: number,
+): number {
+  const layout = measureSocialBlock(doc, social, copy);
+  const left = MARGIN_X + SOCIAL_PAD;
+
+  let y = startY;
+  if (y + Math.min(layout.totalH, layout.headH + (layout.rows[0]?.h ?? 0) + 20) > BOTTOM) {
+    doc.addPage();
+    y = TOP_NEXT;
   }
 
-  doc.moveDown(0.25);
-
-  for (const service of center.services) {
-    renderServiceDetail(doc, service, lang, left, width, num, center.name);
-  }
-
+  let boxTop = y;
+  let cy = y + SOCIAL_PAD;
+  // Cabecera con fondo suave: título, explicación, siglas y teléfono 24 h
+  const headBottom = cy + 20 + layout.introH + 6 + 16 + 8 + SOCIAL_HOTLINE_H + 10;
   doc.save();
-  doc
-    .strokeColor('#000000')
-    .lineWidth(0.6)
-    .moveTo(left, doc.y + 1)
-    .lineTo(left + width, doc.y + 1)
-    .stroke();
+  doc.rect(MARGIN_X, boxTop, CONTENT_W, headBottom - boxTop).fillColor(theme.soft).fill();
   doc.restore();
-  doc.y += 7;
+  doc.font('Helvetica-Bold').fontSize(14).fillColor(INK);
+  doc.text(copy.socialTitle, left, cy, { width: SOCIAL_INNER_W, lineBreak: false });
+  cy += 20;
+  doc.font('Helvetica').fontSize(BODY).fillColor(DARK);
+  doc.text(copy.socialIntro, left, cy, { width: SOCIAL_INNER_W });
+  cy = doc.y + 6;
+
+  // Qué es cada servicio: CUESB · SIS · SAIER
+  let tx = left;
+  for (const key of SOCIAL_ORDER as Array<'CUESB' | 'SIS' | 'SAIER'>) {
+    const tagW = drawTag(doc, key, tx, cy, true, theme.social);
+    doc.font('Helvetica').fontSize(BODY).fillColor(INK);
+    const desc = copy.socialDescriptions[key];
+    doc.text(desc, tx + tagW + 4, cy + 1.5, { lineBreak: false });
+    tx += tagW + 4 + doc.widthOfString(desc) + 14;
+  }
+  cy += 16 + 8;
+
+  // Teléfono 24 h, siempre presente
+  doc.save();
+  doc.rect(left, cy, SOCIAL_INNER_W, SOCIAL_HOTLINE_H).fillColor('#FFFFFF').fill();
+  doc.lineWidth(1.2).strokeColor(theme.accent).rect(left, cy, SOCIAL_INNER_W, SOCIAL_HOTLINE_H).stroke();
+  doc.font('Helvetica-Bold').fontSize(10.5).fillColor(INK);
+  doc.text(copy.emergencyLabel, left + 10, cy + 11, { lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(18).fillColor(theme.accent);
+  doc.text('900 703 030', left, cy + 8, { width: SOCIAL_INNER_W - 10, align: 'right', lineBreak: false });
+  doc.restore();
+  cy += SOCIAL_HOTLINE_H + 12;
+
+  if (social.length === 0) {
+    doc.font('Helvetica').fontSize(BODY).fillColor(INK);
+    doc.text(copy.socialFallbackSisSaier, left, cy, { width: SOCIAL_INNER_W });
+    cy = doc.y + 8;
+  }
+
+  for (const row of layout.rows) {
+    if (cy + row.h > BOTTOM - SOCIAL_PAD) {
+      doc
+        .lineWidth(2)
+        .strokeColor(theme.social)
+        .rect(MARGIN_X, boxTop, CONTENT_W, cy - boxTop)
+        .stroke();
+      doc.addPage();
+      boxTop = TOP_NEXT;
+      cy = TOP_NEXT + SOCIAL_PAD;
+    }
+    row.items.forEach((c, i) => {
+      renderSocialEntry(doc, c, copy, left + i * (SOCIAL_COL_W + 18), cy, SOCIAL_COL_W, true, theme);
+    });
+    cy += row.h + 9;
+  }
+  const boxBottom = cy;
+  doc
+    .lineWidth(2)
+    .strokeColor(theme.social)
+    .rect(MARGIN_X, boxTop, CONTENT_W, boxBottom - boxTop)
+    .stroke();
+  return boxBottom + 18;
+}
+
+/* ------------------------------------------------------------------ */
+/* Generador                                                            */
+/* ------------------------------------------------------------------ */
+interface CategoryGroup {
+  category: ServiceCategory;
+  entries: Array<{
+    num: number;
+    center: PublicCenter;
+    services: PublicService[];
+  }>;
+}
+
+function groupByCategory(
+  centers: PublicCenter[],
+  numbers: Map<string, number>,
+  only?: ServiceCategory[],
+): CategoryGroup[] {
+  const allowed = only && only.length > 0 ? new Set(only) : null;
+  const groups: CategoryGroup[] = [];
+  for (const category of CATEGORY_ORDER) {
+    if (allowed && !allowed.has(category)) continue;
+    const entries = centers
+      .map((center) => ({
+        num: numbers.get(center.id) ?? 0,
+        center,
+        services: center.services.filter((s) => s.category === category),
+      }))
+      .filter((e) => e.services.length > 0)
+      .sort((a, b) => a.num - b.num);
+    if (entries.length > 0) groups.push({ category, entries });
+  }
+  return groups;
 }
 
 /**
- * Adaptador de infraestructura que genera la guía imprimible en B&N usando PDFKit + QRCode.
+ * Adaptador de infraestructura que genera la guía imprimible (en color) con PDFKit + QRCode:
+ * portada con mapa numerado y QR, bloque fijo de Servicios Sociales, lugares agrupados por tema
+ * a dos columnas e índice por número.
  */
 export class PdfKitGuideGenerator implements PdfGeneratorPort {
   async generateGuidePdf(request: PdfGuideRequest): Promise<Buffer> {
     const lang: Lang = request.lang ?? 'es';
-    const copy = PDF_COPY[lang];
-    const guideUrl =
-      request.guideUrl || 'https://www.arrelsfundacio.org/es/guia-practica/';
+    const copy = getPdfCopy(lang);
+    const theme = PDF_THEME;
+    const guideUrl = request.guideUrl || 'https://www.arrelsfundacio.org/es/guia-practica/';
 
-    const qrBuffer = await QRCode.toBuffer(guideUrl, {
+    const qr = await QRCode.toBuffer(guideUrl, {
       type: 'png',
-      width: 180,
-      margin: 1,
+      width: 360,
+      margin: 0,
       errorCorrectionLevel: 'M',
       color: { dark: '#000000', light: '#FFFFFF' },
     });
 
     const doc = new PDFDocument({
       size: 'A4',
-      margins: { top: 32, bottom: 42, left: 34, right: 34 },
+      margins: { top: TOP_FIRST, bottom: 0, left: MARGIN_X, right: MARGIN_X },
       bufferPages: true,
       compress: false,
       info: {
-        Title: copy.headerTitle,
-        Author: 'Arrels Fundació',
-        Subject: copy.subtitle,
+        Title: `${copy.title} · ${copy.brand}`,
+        Author: copy.brand,
+        Subject: copy.docSubject,
       },
     });
 
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
-    const bufferPromise = new Promise<Buffer>((resolve, reject) => {
+    const done = new Promise<Buffer>((resolve, reject) => {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
     });
 
-    const left = doc.page.margins.left;
-    const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const centers = request.centers;
+    const numbers = new Map<string, number>();
+    centers.forEach((c, i) => numbers.set(c.id, i + 1));
 
-    // 1. Cabecera B&N de alto contraste + Logo + QR estático
-    const headerTop = doc.y;
-    const qrBoxSize = 62;
-    const qrPanelW = 104;
-    const textColW = width - qrPanelW - 12;
-
-    doc.save();
-    doc.rect(left, headerTop, width, 84).fillAndStroke('#FFFFFF', '#000000');
-
-    drawArrelsVectorLogo(doc, left + 10, headerTop + 10, 32);
-
-    const titleX = left + 48;
-    doc.font('Helvetica-Bold').fontSize(13).fillColor('#000000');
-    doc.text(copy.headerTitle, titleX, headerTop + 10, { width: textColW - 44 });
-
-    doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#111111');
-    doc.text(`${copy.slogan} · ${copy.subtitle}`, titleX, doc.y + 1, { width: textColW - 44 });
-
-    const generatedText = `${copy.generatedLabel}: ${formatGenerationTimestamp(request.generatedAt, lang)}`;
-    doc.font('Helvetica').fontSize(8).fillColor('#222222');
-    doc.text(generatedText, left + 10, headerTop + 50, { width: textColW - 4 });
-
-    if (request.filterSummary) {
-      doc.font('Helvetica-Bold').fontSize(7.8).fillColor('#000000');
-      doc.text(request.filterSummary, left + 10, headerTop + 62, {
-        width: textColW - 4,
-        ellipsis: true,
-        lineBreak: false,
-      });
+    const markers: MapMarker[] = [];
+    let unmapped = 0;
+    for (const c of centers) {
+      if (typeof c.latitude === 'number' && typeof c.longitude === 'number') {
+        markers.push({
+          num: numbers.get(c.id)!,
+          lat: c.latitude,
+          lng: c.longitude,
+          category: mainCategory(c, request.categories),
+          social: c.socialServicesBlock !== 'none',
+        });
+      } else {
+        unmapped++;
+      }
     }
 
-    // Panel QR estático a la derecha
-    const qrPanelX = left + width - qrPanelW - 6;
-    doc.image(qrBuffer, qrPanelX + (qrPanelW - qrBoxSize) / 2, headerTop + 5, {
-      width: qrBoxSize,
-      height: qrBoxSize,
+    const summary = `${pdfSafe(request.filterSummary) || ''}${request.filterSummary ? ' · ' : ''}${copy.places(centers.length)}`;
+
+    // ---------- Página 1: portada + mapa general ----------
+    let y = drawCoverHeader(doc, {
+      copy,
+      generatedAt: request.generatedAt,
+      qr,
+      guideUrl,
+      summary,
+      theme,
     });
-    doc.font('Helvetica-Bold').fontSize(6.5).fillColor('#000000');
-    doc.text(copy.qrTitle, qrPanelX, headerTop + 69, {
-      width: qrPanelW,
-      align: 'center',
-      lineBreak: false,
-    });
-    doc.restore();
 
-    doc.y = headerTop + 94;
+    // Pictograma de ejemplo en la leyenda: el del tema filtrado, si lo hay
+    const legendCategory = request.categories?.[0] ?? 'alimentacion';
+    const inZone = markers.filter((m) => inBounds(m, CENTER_ZONE));
+    const useInset = inZone.length >= 10 && inZone.length < markers.length;
+    const overviewBounds = fitBounds(useInset ? [...markers, ...cornerPoints()] : markers, 0.02, 0.06);
+    const overviewSpan = overviewBounds.maxLat - overviewBounds.minLat;
 
-    // 2. Mapa vectorial de Barcelona en B&N con marcadores numerados
-    doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#000000');
-    doc.text(copy.mapTitle, left, doc.y, { width });
-    doc.moveDown(0.2);
-
-    const mapY = doc.y;
-    const mapH = 212;
-    const { unmappedCount } = drawBarcelonaMap(
-      doc,
-      left,
-      mapY,
-      width,
+    doc.font('Helvetica-Bold').fontSize(12).fillColor(INK);
+    doc.text(copy.mapTitle, MARGIN_X, y, { lineBreak: false });
+    y += 17;
+    const legendH = LEGEND_ROW_H + (unmapped > 0 ? 11 : 0);
+    const stripH = 34;
+    const mapH = Math.max(260, BOTTOM - y - legendH - 10 - stripH - 4);
+    const overviewDetailed = !useInset && overviewSpan < 0.05;
+    const overviewBase = await loadBasemap(
+      overviewBounds,
+      MARGIN_X,
+      y,
+      CONTENT_W,
       mapH,
-      request.centers,
-      request.socialServices,
-      lang
+      overviewDetailed ? 'streets' : 'overview',
     );
-    doc.y = mapY + mapH + (unmappedCount > 0 ? 28 : 18);
+    drawGuideMap(doc, MARGIN_X, y, CONTENT_W, mapH, {
+      bounds: overviewBounds,
+      markers,
+      detailed: overviewDetailed,
+      hideZone: useInset ? { bounds: CENTER_ZONE, label: copy.insetBoxLabel(2) } : undefined,
+      seaLabel: copy.sea,
+      basemap: overviewBase,
+      attribution: copy.mapAttribution,
+      theme,
+    });
+    y += mapH + 6;
+    // El símbolo de metro solo existe en el esquema vectorial (el mapa real ya trae el suyo)
+    y = drawMapLegend(doc, theme, copy, y, overviewDetailed && !overviewBase, unmapped, legendCategory);
+    drawEmergencyStrip(doc, theme, copy, BOTTOM - stripH);
 
-    // 3. Bloque obligatorio de Servicios Sociales (SIS / SAIER / CUESB)
-    renderSocialServicesBlock(doc, request.socialServices, lang, left, width);
-    doc.moveDown(0.4);
-
-    // 4. Fichas numeradas (#1, #2...) emparejadas con el mapa
-    ensureSpace(doc, 48);
-    doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#000000');
-    doc.text(`${copy.resourcesTitle} (${request.centers.length})`, left, doc.y, { width });
-    doc.moveDown(0.3);
-
-    if (request.centers.length === 0) {
-      const emptyY = doc.y;
-      doc.save();
-      doc.rect(left, emptyY, width, 34).fillAndStroke('#F4F4F4', '#555555');
-      doc.font('Helvetica').fontSize(8.5).fillColor('#111111');
-      doc.text(copy.noResources, left + 8, emptyY + 8, { width: width - 16 });
-      doc.restore();
-      doc.y = emptyY + 42;
-    } else {
-      request.centers.forEach((center, idx) => {
-        renderCenterCard(doc, center, idx, lang, left, width);
+    // ---------- Página 2: mapa ampliado del centro (si hace falta) ----------
+    doc.addPage();
+    y = TOP_NEXT;
+    if (useInset) {
+      doc.font('Helvetica-Bold').fontSize(12).fillColor(INK);
+      doc.text(copy.insetTitle, MARGIN_X, y, { lineBreak: false });
+      y += 17;
+      const socialH = measureSocialBlock(doc, request.socialServices, copy).totalH;
+      const insetH = Math.max(340, Math.min(560, BOTTOM - y - 6 - LEGEND_ROW_H - 8 - socialH));
+      const insetBounds = fitBounds(inZone, 0.02, 0.04);
+      const insetBase = await loadBasemap(insetBounds, MARGIN_X, y, CONTENT_W, insetH, 'streets');
+      drawGuideMap(doc, MARGIN_X, y, CONTENT_W, insetH, {
+        bounds: insetBounds,
+        markers: inZone,
+        detailed: true,
+        basemap: insetBase,
+        attribution: copy.mapAttribution,
+        theme,
       });
+      y += insetH + 6;
+      y = drawMapLegend(doc, theme, copy, y, !insetBase, 0, legendCategory) + 8;
     }
 
-    // 5. Pies de página en todas las páginas
+    // ---------- Servicios Sociales (siempre) ----------
+    y = drawSocialBlock(doc, theme, request.socialServices, copy, y);
+
+    // ---------- Lugares por tema (2 columnas) ----------
+    const groups = groupByCategory(centers, numbers, request.categories);
+    const pagesByCenter = new Map<number, Set<number>>();
+
+    if (y + 120 > BOTTOM) {
+      doc.addPage();
+      y = TOP_NEXT;
+    }
+    y = drawSectionTitle(doc, theme, `${copy.resourcesTitle} (${centers.length})`, y);
+
+    if (groups.length === 0) {
+      doc.save();
+      doc.lineWidth(1).strokeColor(MID).rect(MARGIN_X, y, CONTENT_W, 40).stroke();
+      doc.font('Helvetica').fontSize(10).fillColor(INK);
+      doc.text(copy.noResources, MARGIN_X + 12, y + 10, {
+        width: CONTENT_W - 24,
+      });
+      doc.restore();
+    } else {
+      let activeCategory: ServiceCategory | null = null;
+      let continued = false;
+      const flow: ColumnFlow = new ColumnFlow(doc, y, () => {
+        continued = true;
+      });
+
+      const drawCategoryHeader = (cat: ServiceCategory, count: number) => {
+        const x = flow.x;
+        drawCategoryPin(doc, cat, x, flow.y, 26);
+        doc.font('Helvetica-Bold').fontSize(13).fillColor(theme.accent);
+        doc.text(copy.categories[cat], x + 30, flow.y + 7, {
+          width: COL_W - 70,
+          lineBreak: false,
+          ellipsis: true,
+        });
+        doc.font('Helvetica').fontSize(BODY).fillColor(MID);
+        doc.text(String(count), x, flow.y + 9, {
+          width: COL_W,
+          align: 'right',
+          lineBreak: false,
+        });
+        const ly = flow.y + 29;
+        doc
+          .lineWidth(1.4)
+          .strokeColor(theme.accent)
+          .moveTo(x, ly)
+          .lineTo(x + COL_W, ly)
+          .stroke();
+        flow.advance(37);
+      };
+      const drawContinuedHeader = (cat: ServiceCategory) => {
+        const x = flow.x;
+        drawCategoryPin(doc, cat, x, flow.y, 15);
+        doc.font('Helvetica-Bold').fontSize(9.5).fillColor(MID);
+        doc.text(`${copy.categories[cat]} ${copy.continued}`, x + 18, flow.y + 3, {
+          width: COL_W - 18,
+          lineBreak: false,
+        });
+        doc
+          .lineWidth(0.6)
+          .strokeColor(MID)
+          .moveTo(x, flow.y + 18)
+          .lineTo(x + COL_W, flow.y + 18)
+          .stroke();
+        flow.advance(25);
+      };
+
+      for (const group of groups) {
+        activeCategory = group.category;
+        group.entries.forEach((entry, idx) => {
+          const lines = buildEntryLines(entry.center, entry.services, copy);
+          const h = renderEntry(doc, entry.num, entry.center, lines, 0, 0, COL_W, false);
+          const sep = 13;
+          if (idx === 0) {
+            flow.ensure(37 + h);
+            continued = false;
+            drawCategoryHeader(group.category, group.entries.length);
+          } else {
+            continued = false;
+            flow.ensure(h + sep);
+            if (continued && activeCategory) {
+              drawContinuedHeader(activeCategory);
+            } else {
+              const ly = flow.y + 5.5;
+              doc
+                .lineWidth(0.5)
+                .strokeColor(LIGHT_RULE)
+                .moveTo(flow.x + BADGE_COL, ly)
+                .lineTo(flow.x + COL_W, ly)
+                .stroke();
+              flow.advance(sep - 1);
+            }
+          }
+          renderEntry(doc, entry.num, entry.center, lines, flow.x, flow.y, COL_W, true, theme);
+          flow.advance(h + 2);
+          const set = pagesByCenter.get(entry.num) ?? new Set<number>();
+          set.add(flow.page + 1);
+          pagesByCenter.set(entry.num, set);
+        });
+        flow.advance(12);
+      }
+      flow.drawSeparators();
+
+      // ---------- Índice por número (solo si hay suficientes lugares) ----------
+      if (centers.length >= 12) {
+        doc.addPage();
+        let iy = drawSectionTitle(doc, theme, copy.indexTitle, TOP_NEXT, copy.indexHint);
+        const indexFlow = new ColumnFlow(doc, iy, () => undefined);
+        for (const c of centers) {
+          const num = numbers.get(c.id)!;
+          const pages = [...(pagesByCenter.get(num) ?? [])].sort((a, b) => a - b);
+          if (pages.length === 0) continue;
+          const pagesText = `${copy.page} ${pages.join(', ')}`;
+          doc.font('Helvetica').fontSize(BODY);
+          const pagesW = doc.widthOfString(pagesText);
+          const nameW = COL_W - BADGE_COL - pagesW - 8;
+          doc.font('Helvetica').fontSize(BODY);
+          const nameH = Math.min(doc.heightOfString(pdfSafe(c.name), { width: nameW }), 24);
+          const rowH = Math.max(16.5, nameH + 4.5);
+          indexFlow.ensure(rowH);
+          const x = indexFlow.x;
+          iy = indexFlow.y;
+          drawNumberBadge(doc, num, x + 9, iy + 6, num >= 100 ? 7.6 : 6.9, 1, theme.marker);
+          doc.font('Helvetica').fontSize(BODY).fillColor(INK);
+          doc.text(pdfSafe(c.name), x + BADGE_COL, iy + 1, {
+            width: nameW,
+            height: nameH + 1,
+            ellipsis: true,
+          });
+          doc.font('Helvetica').fontSize(BODY).fillColor(MID);
+          doc.text(pagesText, x, iy + 1, {
+            width: COL_W,
+            align: 'right',
+            lineBreak: false,
+          });
+          indexFlow.advance(rowH);
+        }
+        indexFlow.drawSeparators();
+      }
+    }
+
+    // ---------- Cabecera corrida + pie en todas las páginas ----------
     const range = doc.bufferedPageRange();
+    const dateText = formatDate(request.generatedAt, copy.locale);
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);
-      const prevBottom = doc.page.margins.bottom;
-      doc.page.margins.bottom = 0;
-
-      const footerY = doc.page.height - 26;
       doc.save();
+      if (i > range.start) {
+        drawArrelsMark(doc, MARGIN_X, 28, 14, theme.accent);
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK);
+        doc.text(copy.title, MARGIN_X + 19, 31.5, { lineBreak: false });
+        doc.font('Helvetica').fontSize(8).fillColor(MID);
+        doc.text(`${copy.slogan} · ${dateText}`, MARGIN_X, 32, {
+          width: CONTENT_W,
+          align: 'right',
+          lineBreak: false,
+        });
+        doc
+          .lineWidth(0.6)
+          .strokeColor(theme.accent)
+          .moveTo(MARGIN_X, 46)
+          .lineTo(MARGIN_X + CONTENT_W, 46)
+          .stroke();
+      }
+      const fy = PAGE_H - 30;
       doc
-        .strokeColor('#888888')
         .lineWidth(0.5)
-        .moveTo(left, footerY - 4)
-        .lineTo(left + width, footerY - 4)
+        .strokeColor(LIGHT_RULE)
+        .moveTo(MARGIN_X, fy - 6)
+        .lineTo(MARGIN_X + CONTENT_W, fy - 6)
         .stroke();
-      doc.font('Helvetica').fontSize(7).fillColor('#444444');
-      doc.text(`Arrels Fundació · ${copy.slogan} · ${guideUrl}`, left, footerY, {
-        width: width - 70,
-        ellipsis: true,
+      doc.font('Helvetica').fontSize(7.5).fillColor(DARK);
+      doc.text(copy.footer, MARGIN_X, fy, {
+        width: CONTENT_W - 70,
         lineBreak: false,
       });
-      doc.text(`${copy.pageLabel} ${i + 1} / ${range.count}`, left + width - 65, footerY, {
-        width: 65,
+      doc.font('Helvetica-Bold').fontSize(8).fillColor(INK);
+      doc.text(`${copy.page} ${i + 1} / ${range.count}`, MARGIN_X + CONTENT_W - 70, fy, {
+        width: 70,
         align: 'right',
         lineBreak: false,
       });
       doc.restore();
-
-      doc.page.margins.bottom = prevBottom;
     }
 
     doc.end();
-    return bufferPromise;
+    return done;
   }
+}
+
+/**
+ * Tema principal de un lugar (su pictograma en el mapa): si el PDF se filtró por tema, el primero de
+ * esos temas que ofrece; si no, el de su primer servicio (igual que en la app).
+ */
+function mainCategory(center: PublicCenter, only?: ServiceCategory[]): ServiceCategory {
+  const offered = new Set(center.services.map((s) => s.category));
+  const match = (only ?? []).find((cat) => offered.has(cat));
+  return match ?? center.services[0]?.category ?? 'otros';
+}
+
+/** Esquinas de la ciudad para que el mapa general muestre Barcelona entera junto al recuadro. */
+function cornerPoints(): Array<{ lat: number; lng: number }> {
+  return [
+    { lat: 41.355, lng: 2.115 },
+    { lat: 41.452, lng: 2.205 },
+  ];
 }

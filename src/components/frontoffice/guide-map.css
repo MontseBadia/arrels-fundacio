@@ -1,0 +1,216 @@
+/* Marcadores del GuideMap (Leaflet divIcon). Chinchetas Arrels en rojo de marca; servicios sociales en tinta. */
+
+.guide-map {
+  background: #ececea;
+}
+
+/* Teselas que no cargan (sin conexión y sin caché): gris neutro, nunca un icono roto. */
+.guide-map .leaflet-tile-pane {
+  background: #ececea;
+}
+.guide-map .leaflet-container,
+.guide-map.leaflet-container {
+  background: #ececea;
+  font-family: inherit;
+}
+
+.guide-map {
+  /* Escala de las chinchetas: 30x34 en escritorio, ~26x30 en pantallas estrechas, menor al alejar. */
+  --pin-scale: 1;
+}
+@media (max-width: 639px) {
+  .guide-map {
+    --pin-scale: 0.867;
+  }
+}
+.guide-map.guide-map--far {
+  --pin-scale: 0.72;
+}
+@media (max-width: 639px) {
+  .guide-map.guide-map--far {
+    --pin-scale: 0.64;
+  }
+}
+
+/* Atribución: diminuta pero legible, abajo a la izquierda */
+.guide-map .leaflet-control-attribution {
+  font-size: 9px;
+  line-height: 1.3;
+  padding: 1px 4px;
+  margin: 0 0 4px 4px !important;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #495057;
+}
+.guide-map .leaflet-control-attribution a {
+  color: inherit;
+  text-decoration: underline;
+}
+/* < 1024px: no quedar tapada por la barra flotante inferior (~70px) */
+@media (max-width: 1023px) {
+  .guide-map .leaflet-bottom.leaflet-left {
+    margin-bottom: 72px;
+  }
+}
+
+/* Control de zoom (sólo escritorio): plano, blanco, borde fino */
+.guide-map .leaflet-bar {
+  border: 1px solid #dee2e6;
+  border-radius: 4px;
+  box-shadow: none;
+  overflow: hidden;
+}
+.guide-map .leaflet-bar a,
+.guide-map .leaflet-bar a:hover {
+  width: 36px;
+  height: 36px;
+  line-height: 36px;
+  font-size: 18px;
+  color: #1d1d1b;
+  background: #fff;
+  border-bottom: 1px solid #dee2e6;
+  border-radius: 0 !important;
+}
+.guide-map .leaflet-bar a:last-child {
+  border-bottom: 0;
+}
+.guide-map .leaflet-bar a:hover {
+  background: #f8f9fa;
+}
+.guide-map .leaflet-bar a:focus-visible {
+  outline: 2px solid #8a2003;
+  outline-offset: -2px;
+}
+.guide-map .leaflet-bar a.leaflet-disabled {
+  color: #adb5bd;
+  background: #fff;
+}
+
+.guide-marker {
+  background: transparent !important;
+  border: 0 !important;
+  outline: none;
+}
+
+.guide-marker__pin {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
+  transform: scale(var(--pin-scale, 1));
+  transition: transform 160ms ease-out, opacity 160ms ease-out;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35));
+}
+
+.guide-marker__pin img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Chincheta dibujada para categorías sin pictograma oficial */
+.guide-marker__circle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 9999px;
+  background: #8a2003;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.guide-marker__circle svg {
+  width: 52%;
+  height: 52%;
+}
+.guide-marker__tip {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 26%;
+  height: 26%;
+  transform: translateX(-50%);
+  background: #8a2003;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* Servicios sociales municipales: chincheta tinta (oficial, distinta de los recursos) */
+.guide-marker__pin--ink .guide-marker__circle,
+.guide-marker__pin--ink .guide-marker__tip {
+  background: #1d1d1b;
+}
+
+/* Cerrado ahora: atenuado para que los abiertos destaquen */
+.guide-marker.is-closed .guide-marker__pin {
+  opacity: 0.55;
+}
+
+/* Activo: más grande y subrayado tinta bajo la punta (visible sobre chinchetas rojas) */
+.guide-marker.is-active .guide-marker__pin {
+  transform: scale(calc(var(--pin-scale, 1) * 1.35));
+  opacity: 1;
+}
+.guide-marker.is-active .guide-marker__pin::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 70%;
+  height: 3px;
+  border-radius: 9999px;
+  background: #1d1d1b;
+  box-shadow: 0 0 0 1px #fff;
+  transform: translateX(-50%);
+}
+
+.guide-marker:focus-visible .guide-marker__pin {
+  outline: 2px solid #1d1d1b;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Posición del usuario: punto tinta con anillo blanco */
+.guide-user {
+  background: transparent !important;
+  border: 0 !important;
+}
+.guide-user__dot {
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  background: #1d1d1b;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 1px 4px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+}
+
+.leaflet-tooltip.guide-tooltip {
+  font-size: 12px;
+  line-height: 1.35;
+  max-width: 240px;
+  white-space: normal;
+  color: #1d1d1b;
+  background: #fff;
+  border: 1px solid #dee2e6;
+  border-radius: 3px;
+  padding: 4px 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.leaflet-tooltip-top.guide-tooltip::before {
+  border-top-color: #fff;
+}
+.guide-tooltip strong {
+  display: block;
+  font-weight: 700;
+}
+
+/* Movimiento reducido: sin transiciones en chinchetas */
+@media (prefers-reduced-motion: reduce) {
+  .guide-marker__pin {
+    transition: none;
+  }
+}

@@ -21,6 +21,13 @@ const DAY_ORDER: DayOfWeek[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 const DAY_LABELS: Record<Lang, Record<DayOfWeek, string>> = {
   es: { mon: 'Lun', tue: 'Mar', wed: 'Mié', thu: 'Jue', fri: 'Vie', sat: 'Sáb', sun: 'Dom' },
   ca: { mon: 'Dl', tue: 'Dt', wed: 'Dc', thu: 'Dj', fri: 'Dv', sat: 'Ds', sun: 'Dg' },
+  en: { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' },
+};
+
+const SCHEDULE_COPY: Record<Lang, { unspecified: string; everyDay: string; ask: string }> = {
+  es: { unspecified: 'Horario no especificado', everyDay: 'Todos los días', ask: 'Consultar horario' },
+  ca: { unspecified: 'Horari no especificat', everyDay: 'Tots els dies', ask: 'Consultar horari' },
+  en: { unspecified: 'Opening times not given', everyDay: 'Every day', ask: 'Ask for opening times' },
 };
 
 const WEEKDAY_MAP: Record<string, DayOfWeek> = {
@@ -91,7 +98,8 @@ export function isServiceOpenAt(schedule: Schedule | undefined, date: Date = new
 }
 
 export function formatSchedule(schedule: Schedule | undefined, lang: Lang = 'es'): string {
-  if (!schedule) return lang === 'ca' ? 'Horari no especificat' : 'Horario no especificado';
+  const copy = SCHEDULE_COPY[lang] ?? SCHEDULE_COPY.es;
+  if (!schedule) return copy.unspecified;
   if (schedule.is24h) return '24h';
 
   if (schedule.slots && schedule.slots.length > 0) {
@@ -109,9 +117,7 @@ export function formatSchedule(schedule: Schedule | undefined, lang: Lang = 'es'
       const labels = sorted.map((d) => DAY_LABELS[lang][d]);
       const dayText =
         sorted.length === 7
-          ? lang === 'ca'
-            ? 'Tots els dies'
-            : 'Todos los días'
+          ? copy.everyDay
           : sorted.length === 5 && sorted[0] === 'mon' && sorted[4] === 'fri'
             ? `${DAY_LABELS[lang].mon}–${DAY_LABELS[lang].fri}`
             : labels.join(', ');
@@ -125,7 +131,7 @@ export function formatSchedule(schedule: Schedule | undefined, lang: Lang = 'es'
   return (
     schedule.rawScheduleText ||
     schedule.exceptionsNote ||
-    (lang === 'ca' ? 'Consultar horari' : 'Consultar horario')
+    copy.ask
   );
 }
 

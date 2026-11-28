@@ -1,8 +1,25 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
+import {
+  Check,
+  ChevronDown,
+  CloudCheck,
+  CloudDownload,
+  Link2,
+  List,
+  LocateFixed,
+  Loader2,
+  MapPin,
+  Phone,
+  Printer,
+  Search,
+  ShieldCheck,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import type { PublicCatalog, PublicCenter } from '@/backend/catalog/domain/types';
 import {
   BARCELONA_DISTRICTS,
@@ -14,14 +31,27 @@ import {
   type Lang,
   type ServiceCategory,
 } from '@/backend/shared/domain/value-objects/Policies';
-import { formatSchedule } from '@/backend/shared/domain/value-objects/Schedule';
 import { ArrelsLogo } from '@/components/shared/ArrelsLogo';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command';
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
+import { Toggle } from '@/components/ui/toggle';
 import {
   centerSupportsPets,
   centerSupportsWomen,
@@ -29,9 +59,14 @@ import {
   isCenterOpenNow,
 } from '@/lib/frontoffice/catalog-filter';
 import {
-  loadCatalogOffline,
-  syncPublicCatalog,
-} from '@/lib/frontoffice/offline-store';
+  cacheLoadedAssets,
+  downloadOfflineMap,
+  getOfflineMapStatus,
+  registerServiceWorker,
+  requestPersistentStorage,
+} from '@/lib/frontoffice/offline-assets';
+import { loadCatalogOffline, syncPublicCatalog } from '@/lib/frontoffice/offline-store';
+import { describeOpeningStatus, getOpeningStatus } from '@/lib/frontoffice/opening-status';
 import {
   buildFilteredUrl,
   DEFAULT_FILTER_STATE,
@@ -39,135 +74,302 @@ import {
   parseFiltersFromSearchParams,
   type FrontofficeFilterState,
 } from '@/lib/frontoffice/url-filters';
-import { CATEGORY_LABELS, UI_TEXT } from '@/lib/i18n/translations';
-import {
-  CategoryIcon,
-  CheckIcon,
-  ClockIcon,
-  ExternalLinkIcon,
-  LinkIcon,
-  ListIcon,
-  MapIcon,
-  MapPinIcon,
-  PetIcon,
-  PhoneIcon,
-  PrinterIcon,
-  SearchIcon,
-  ShieldIcon,
-  SlidersIcon,
-  TrainIcon,
-  WifiOffIcon,
-  WomenIcon,
-  XIcon,
-} from './CategoryIcons';
+import { CATEGORY_LABELS } from '@/lib/i18n/translations';
+import { GUIDE_TEXT } from '@/lib/i18n/guide-text';
+import { cn } from '@/lib/utils';
 import { CenterDetailDrawer } from './CenterDetailDrawer';
-import { OfflineBarcelonaMap } from './OfflineBarcelonaMap';
-import { OnlineLeafletMap } from './OnlineLeafletMap';
+import { GuideIcon } from './GuideIcon';
+import { GuideMap } from './GuideMap';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { PdfDownloadModal } from './PdfDownloadModal';
 
 interface StreetGuideAppProps {
   embedded?: boolean;
 }
 
-function formatSyncTimestamp(iso: string | null, lang: Lang): string {
+type LatLng = { lat: number; lng: number };
+type GeoState = 'idle' | 'locating' | 'denied';
+type OfflineState =
+  | { kind: 'unknown' }
+  | { kind: 'saving'; pct: number }
+  | { kind: 'ready' }
+  | { kind: 'partial' };
+
+type GuideCopy = (typeof GUIDE_TEXT)[keyof typeof GUIDE_TEXT];
+
+/** true en escritorio (≥1024px). Se monta UN solo mapa según el breakpoint. */
+function useIsDesktop(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia('(min-width: 1024px)');
+      mq.addEventListener('change', cb);
+      return () => mq.removeEventListener('change', cb);
+    },
+    () => window.matchMedia('(min-width: 1024px)').matches,
+    () => false
+  );
+}
+
+/** Distancia en metros (Haversine). Sólo en el dispositivo: la ubicación nunca sale de él. */
+function distanceMeters(a: LatLng, b: LatLng): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+const LANG_STORAGE_KEY = 'arrels-guide-lang';
+const LOCALE: Record<Lang, string> = { es: 'es-ES', ca: 'ca-ES', en: 'en-GB' };
+
+function formatDate(iso: string | null, lang: Lang): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return new Intl.DateTimeFormat(lang === 'ca' ? 'ca-ES' : 'es-ES', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
+  return new Intl.DateTimeFormat(LOCALE[lang] ?? 'es-ES', {
+    day: 'numeric',
+    month: 'short',
     hour: '2-digit',
     minute: '2-digit',
   }).format(d);
 }
 
-function resolveGoogleMapsLink(center: PublicCenter): string {
-  if (center.googleMapsUrl) return center.googleMapsUrl;
-  if (typeof center.latitude === 'number' && typeof center.longitude === 'number') {
-    return `https://www.google.com/maps/search/?api=1&query=${center.latitude},${center.longitude}`;
-  }
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    `${center.address}, ${center.city || 'Barcelona'}`
-  )}`;
+function primaryCategory(center: PublicCenter, active: ServiceCategory | null): ServiceCategory {
+  if (active && center.services.some((s) => s.category === active)) return active;
+  return center.services[0]?.category ?? 'otros';
 }
+
+function shouldAutoSaveMap(): boolean {
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  return navigator.onLine && !conn?.saveData;
+}
+
+// ---------------------------------------------------------------------------
+// Fila de resultado (lista de escritorio y cajón de lista en móvil)
+// ---------------------------------------------------------------------------
+
+interface ResultRowProps {
+  center: PublicCenter;
+  open: boolean | null;
+  distance: number | null;
+  active: boolean;
+  inPdf: boolean;
+  activeCategory: ServiceCategory | null;
+  lang: Lang;
+  g: GuideCopy;
+  now: Date;
+  onSelect: (c: PublicCenter) => void;
+}
+
+function ResultRow({ center, open, distance, active, inPdf, activeCategory, lang, g, now, onSelect }: ResultRowProps) {
+  const status = describeOpeningStatus(
+    getOpeningStatus(
+      center.services.map((s) => s.schedule),
+      now
+    ),
+    lang
+  );
+  const cats = Array.from(new Set(center.services.map((s) => s.category)));
+  const tags = [
+    ...cats.map((c) => CATEGORY_LABELS[lang][c]),
+    centerSupportsWomen(center) ? g.women : null,
+    centerSupportsPets(center) ? g.pets : null,
+    inPdf ? g.inYourPdf : null,
+  ].filter(Boolean);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(center)}
+      className={cn(
+        'flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:bg-muted',
+        active && 'bg-secondary'
+      )}
+    >
+      <GuideIcon kind={primaryCategory(center, activeCategory)} size={30} className="mt-0.5" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-semibold leading-snug text-foreground">{center.name}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px]">
+          {open === true ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-arrels-success-dark">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-arrels-success-dark" />
+              {g.open}
+            </span>
+          ) : open === false ? (
+            <span className="font-semibold text-arrels-dark">{g.closed}</span>
+          ) : (
+            <span className="text-muted-foreground">{g.unknownHours}</span>
+          )}
+          {open !== null && status.detail && <span className="text-arrels-dark">· {status.detail}</span>}
+          {distance !== null && <span className="font-semibold text-foreground">· {g.away(distance)}</span>}
+        </span>
+        <span className="mt-0.5 block truncate text-[13px] text-arrels-dark">
+          {center.address} · {getDistrictName(center.district)}
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{tags.join(' · ')}</span>
+      </span>
+    </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
 
 export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
   const pathname = usePathname() || (embedded ? '/embed' : '/');
   const searchParams = useSearchParams();
+  const isDesktop = useIsDesktop();
+  const initialUrlHasLang = useRef<boolean>(searchParams?.has('lang') ?? false);
 
   const [filters, setFilters] = useState<FrontofficeFilterState>(() =>
     parseFiltersFromSearchParams(searchParams?.toString() ?? '')
   );
-  const [searchDistrictOpen, setSearchDistrictOpen] = useState<boolean>(false);
-  const [pillDistrictOpen, setPillDistrictOpen] = useState<boolean>(false);
-  const [socialPopoverOpen, setSocialPopoverOpen] = useState<boolean>(false);
-
   const [catalog, setCatalog] = useState<PublicCatalog | null>(null);
   const [syncedAt, setSyncedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState(false);
-
-  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [isOnline, setIsOnline] = useState(true);
+  const [swReady, setSwReady] = useState(false);
   const [activeCenter, setActiveCenter] = useState<PublicCenter | null>(null);
-  const [pdfModalOpen, setPdfModalOpen] = useState<boolean>(false);
-  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [socialOpen, setSocialOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
+  const [userLocation, setUserLocation] = useState<LatLng | null>(null);
+  const [geoState, setGeoState] = useState<GeoState>('idle');
+  const [offline, setOffline] = useState<OfflineState>({ kind: 'unknown' });
 
-  // Sincronización con navegación del historial (atrás/adelante)
+  const lang = filters.lang;
+  const g: GuideCopy = GUIDE_TEXT[lang] ?? GUIDE_TEXT.es;
+  const activeCategory = filters.services.length === 1 ? filters.services[0] : null;
+
+  const updateFilters = useCallback(
+    (updater: (prev: FrontofficeFilterState) => FrontofficeFilterState) => setFilters(updater),
+    []
+  );
+
+  // Filtros → URL (en un efecto: Next intercepta replaceState y no puede ejecutarse durante el render)
   useEffect(() => {
-    const onPopState = () => {
-      setFilters(parseFiltersFromSearchParams(window.location.search));
-    };
+    const nextUrl = buildFilteredUrl(pathname, filters);
+    if (nextUrl !== `${window.location.pathname}${window.location.search}`) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  }, [filters, pathname]);
+
+  // Idioma del navegador si la URL no lo fija (útil para quien no habla castellano)
+  useEffect(() => {
+    // Se mira la URL con la que se abrió la página (el efecto de URL puede haber quitado `lang=es`).
+    if (initialUrlHasLang.current) return;
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    } catch {
+      /* almacenamiento bloqueado */
+    }
+    const nav = (navigator.language || '').toLowerCase();
+    const detected: Lang | null =
+      saved === 'es' || saved === 'ca' || saved === 'en'
+        ? saved
+        : nav.startsWith('ca')
+          ? 'ca'
+          : nav.startsWith('en')
+            ? 'en'
+            : null;
+    if (detected) updateFilters((prev) => ({ ...prev, lang: detected }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setFilters(parseFiltersFromSearchParams(window.location.search));
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Actualizar atributo lang del documento
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = filters.lang;
-    }
-  }, [filters.lang]);
+    document.documentElement.lang = lang;
+  }, [lang]);
 
-  // Estado online/offline + registro Service Worker
+  const changeLang = useCallback(
+    (code: Lang) => {
+      try {
+        window.localStorage.setItem(LANG_STORAGE_KEY, code);
+      } catch {
+        /* almacenamiento bloqueado */
+      }
+      updateFilters((prev) => ({ ...prev, lang: code }));
+    },
+    [updateFilters]
+  );
+
+  // Conexión + Service Worker + cacheo de la propia app
   useEffect(() => {
-    if (typeof window === 'undefined') return;
     setIsOnline(window.navigator.onLine);
+    const on = () => setIsOnline(true);
+    const off = () => setIsOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
 
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
+    if (getOfflineMapStatus().status === 'complete') setOffline({ kind: 'ready' });
 
-    if ('serviceWorker' in window.navigator) {
-      window.navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-    }
-
+    let cancelled = false;
+    registerServiceWorker().then((reg) => {
+      if (cancelled || !reg) return;
+      setSwReady(true);
+      const cacheAssets = () => void cacheLoadedAssets();
+      if (document.readyState === 'complete') window.setTimeout(cacheAssets, 1500);
+      else window.addEventListener('load', () => window.setTimeout(cacheAssets, 1500), { once: true });
+      void requestPersistentStorage();
+    });
     return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
+      cancelled = true;
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
     };
   }, []);
 
-  // Recalcular "Abierto ahora" localmente cada minuto
+  // Guardar el mapa de Barcelona por defecto, sin pedirlo. Si quedó a medias, se reanuda.
+  useEffect(() => {
+    if (!swReady || !isOnline) return;
+    if (getOfflineMapStatus().status === 'complete') {
+      setOffline({ kind: 'ready' });
+      return;
+    }
+    if (!shouldAutoSaveMap()) return;
+    let cancelled = false;
+    const start = window.setTimeout(async () => {
+      setOffline({ kind: 'saving', pct: 0 });
+      try {
+        const res = await downloadOfflineMap((done, total) => {
+          if (!cancelled) setOffline({ kind: 'saving', pct: Math.round((done / Math.max(total, 1)) * 100) });
+        });
+        if (!cancelled) setOffline(res.failed > 0 ? { kind: 'partial' } : { kind: 'ready' });
+      } catch {
+        if (!cancelled) setOffline({ kind: 'partial' });
+      }
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(start);
+    };
+  }, [swReady, isOnline]);
+
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
-  // Carga local-first: IndexedDB inmediato + sincronización en red si hay conexión
+  // Local-first: lo guardado en el dispositivo primero, luego la red
   useEffect(() => {
     let active = true;
-
-    async function bootstrapCatalog() {
+    (async () => {
       const cached = await loadCatalogOffline();
       if (active && cached) {
         setCatalog(cached.catalog);
         setSyncedAt(cached.syncedAt);
         setLoading(false);
       }
-
       try {
         const { snapshot } = await syncPublicCatalog();
         if (active) {
@@ -178,58 +380,22 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
         }
       } catch {
         if (active) {
-          if (!cached) {
-            setSyncError(true);
-          }
+          if (!cached) setSyncError(true);
           setLoading(false);
         }
       }
-    }
-
-    bootstrapCatalog();
+    })();
     return () => {
       active = false;
     };
   }, [isOnline]);
 
-  const updateFilters = useCallback(
-    (updater: (prev: FrontofficeFilterState) => FrontofficeFilterState) => {
-      setFilters((prev) => {
-        const next = updater(prev);
-        if (typeof window !== 'undefined') {
-          const nextUrl = buildFilteredUrl(pathname, next);
-          window.history.replaceState(null, '', nextUrl);
-        }
-        return next;
-      });
-    },
-    [pathname]
-  );
-
-  const toggleDistrict = useCallback(
-    (id: BarcelonaDistrictId) => {
+  const selectCategory = useCallback(
+    (cat: ServiceCategory | null) => {
       updateFilters((prev) => ({
         ...prev,
-        districts: prev.districts.includes(id)
-          ? prev.districts.filter((d) => d !== id)
-          : [...prev.districts, id],
+        services: cat && !(prev.services.length === 1 && prev.services[0] === cat) ? [cat] : [],
       }));
-    },
-    [updateFilters]
-  );
-
-  const selectSingleCategory = useCallback(
-    (cat: ServiceCategory | 'all') => {
-      updateFilters((prev) => {
-        if (cat === 'all') {
-          return { ...prev, services: [] };
-        }
-        const alreadyOnly = prev.services.length === 1 && prev.services[0] === cat;
-        return {
-          ...prev,
-          services: alreadyOnly ? [] : [cat],
-        };
-      });
     },
     [updateFilters]
   );
@@ -253,13 +419,34 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
       view: prev.view,
       selected: prev.selected,
     }));
+    setUserLocation(null);
+    setGeoState('idle');
   }, [updateFilters]);
 
+  const toggleNearMe = useCallback(() => {
+    if (userLocation) {
+      setUserLocation(null);
+      setGeoState('idle');
+      return;
+    }
+    if (!('geolocation' in navigator)) {
+      setGeoState('denied');
+      return;
+    }
+    setGeoState('locating');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setGeoState('idle');
+      },
+      () => setGeoState('denied'),
+      { enableHighAccuracy: false, timeout: 12_000, maximumAge: 120_000 }
+    );
+  }, [userLocation]);
+
   const handleCopyLink = useCallback(async () => {
-    if (typeof window === 'undefined') return;
-    const url = window.location.href;
     try {
-      await window.navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(window.location.href);
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 2500);
     } catch {
@@ -267,741 +454,529 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
     }
   }, []);
 
-  const lang = filters.lang;
-  const t = UI_TEXT[lang];
-
   const filtered = useMemo(
     () => filterPublicCatalog(catalog, filters, nowTick),
     [catalog, filters, nowTick]
   );
 
+  const results = useMemo(() => {
+    const rows = filtered.centers.map((center) => {
+      const open = isCenterOpenNow(center, nowTick);
+      const distance =
+        userLocation && typeof center.latitude === 'number' && typeof center.longitude === 'number'
+          ? distanceMeters(userLocation, { lat: center.latitude, lng: center.longitude })
+          : null;
+      return { center, open, distance };
+    });
+    const rank = (o: boolean | null) => (o === true ? 0 : o === null ? 1 : 2);
+    rows.sort((a, b) => {
+      if (a.distance !== null && b.distance !== null) return a.distance - b.distance;
+      const r = rank(a.open) - rank(b.open);
+      return r !== 0 ? r : a.center.name.localeCompare(b.center.name, lang);
+    });
+    return rows;
+  }, [filtered.centers, nowTick, userLocation, lang]);
+
+  const distanceById = useMemo(() => new Map(results.map((r) => [r.center.id, r.distance])), [results]);
+  const sortedCenters = useMemo(() => results.map((r) => r.center), [results]);
   const selectedSet = useMemo(() => new Set(filters.selected), [filters.selected]);
-  const filtersActive = useMemo(() => hasActiveFilters(filters), [filters]);
-  const useOfflineMap = !isOnline;
-
-  const extraCopy =
-    lang === 'ca'
-      ? {
-          syncedLabel: 'Actualitzat',
-          loadingText: 'Carregant guia de recursos...',
-          errorOfflineEmpty:
-            'No s’han pogut carregar les dades sense connexió prèvia. Connecta’t un moment per sincronitzar la guia al dispositiu.',
-          womenTag: 'Dones',
-          petsTag: 'Mascotes',
-          viewDetails: 'Veure fitxa',
-          selectedPdfCount: 'per a PDF',
-          whatLookingFor: 'QUÈ CERQUES?',
-          whereLabel: 'A QUIN DISTRICTE?',
-          allBarcelona: 'Barcelona (tots els districtes)',
-          allTab: 'Tots',
-          districtsCount: 'Districtes',
-          clearDistricts: 'Tots els districtes',
-          searchBtnLabel: 'Cercar recursos',
-          socialPillLabel: 'Serveis Socials (SIS · SAIER · CUESB)',
-        }
-      : {
-          syncedLabel: 'Actualizado',
-          loadingText: 'Cargando guía de recursos...',
-          errorOfflineEmpty:
-            'No se han podido cargar los datos sin sincronización previa. Conéctate un momento para guardar la guía en el dispositivo.',
-          womenTag: 'Mujeres',
-          petsTag: 'Mascotas',
-          viewDetails: 'Ver ficha',
-          selectedPdfCount: 'para PDF',
-          whatLookingFor: '¿QUÉ BUSCAS?',
-          whereLabel: '¿EN QUÉ DISTRITO?',
-          allBarcelona: 'Barcelona (todos los distritos)',
-          allTab: 'Todos',
-          districtsCount: 'Distritos',
-          clearDistricts: 'Todos los distritos',
-          searchBtnLabel: 'Buscar recursos',
-          socialPillLabel: 'Servicios Sociales (SIS · SAIER · CUESB)',
-        };
-
-  const districtDisplayValue =
-    filters.districts.length === 0
-      ? extraCopy.allBarcelona
-      : filters.districts.length === 1
-        ? getDistrictName(filters.districts[0])
-        : `${filters.districts.length} ${extraCopy.districtsCount.toLowerCase()}`;
-
-  const renderDistrictPopoverBody = () => (
-    <>
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-arrels-ink">{t.districtsLabel}</span>
-        {filters.districts.length > 0 && (
-          <button
-            type="button"
-            onClick={() => updateFilters((prev) => ({ ...prev, districts: [] }))}
-            className="text-xs font-bold text-primary underline hover:text-arrels-hover"
-          >
-            {extraCopy.clearDistricts}
-          </button>
-        )}
-      </div>
-      <div className="grid grid-cols-1 gap-1 max-h-64 overflow-y-auto arrels-thin-scroll">
-        {BARCELONA_DISTRICTS.map((district) => {
-          const active = filters.districts.includes(district.id);
-          return (
-            <button
-              key={district.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => toggleDistrict(district.id)}
-              className={`flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-bold transition-colors ${
-                active ? 'bg-primary text-primary-foreground' : 'text-arrels-ink hover:bg-secondary'
-              }`}
-            >
-              <span>{district.name}</span>
-              {active && <CheckIcon className="h-3.5 w-3.5" />}
-            </button>
-          );
-        })}
-      </div>
-    </>
+  const filtersActive = hasActiveFilters(filters) || Boolean(userLocation);
+  const listOpen = filters.view === 'list';
+  const listOpenMobile = !isDesktop && listOpen;
+  const listOpenDesktop = isDesktop && listOpen;
+  const setListOpen = (open: boolean) =>
+    updateFilters((prev) => ({ ...prev, view: open ? 'list' : 'map' }));
+  const fitPadding = useMemo(
+    () =>
+      isDesktop
+        ? { top: 170, right: 72, bottom: 80, left: listOpenDesktop ? 440 : 40 }
+        : { top: 160, right: 24, bottom: 84, left: 24 },
+    [isDesktop, listOpenDesktop]
   );
 
-  // Trigger compacto de Servicios Sociales anclado en la barra del mapa (sin ocupar espacio en pantalla)
-  const renderSocialServicesPinTrigger = () => (
-    <div data-testid="social-services-block">
-      <Popover open={socialPopoverOpen} onOpenChange={setSocialPopoverOpen}>
-        <PopoverTrigger asChild>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 rounded-full border-border bg-white px-2.5 text-xs text-arrels-ink hover:border-primary"
-          >
-            <ShieldIcon className="h-3.5 w-3.5 text-primary" />
-            <span>{extraCopy.socialPillLabel}</span>
-            <span className="tabular-nums rounded-full bg-primary px-1.5 py-0.5 text-xs leading-none text-white">
-              {filtered.socialServices.length || 3}
-            </span>
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-80 sm:w-96 p-3">
-          <div className="space-y-2">
-            <div>
-              <p className="font-editorial text-sm font-bold text-arrels-ink">
-                {t.socialServicesTitle}
-              </p>
-              <p className="text-xs text-arrels-dark">{t.socialServicesSubtitle}</p>
-            </div>
-            {filtered.socialServices.length > 0 ? (
-              <div className="max-h-64 space-y-1.5 overflow-y-auto arrels-thin-scroll pr-1">
-                {filtered.socialServices.map((center) => (
-                  <button
-                    key={center.id}
-                    type="button"
-                    onClick={() => {
-                      setSocialPopoverOpen(false);
-                      setActiveCenter(center);
-                    }}
-                    className="w-full rounded-xl border border-border bg-secondary/45 px-3 py-2 text-left text-xs hover:border-primary hover:bg-secondary transition-colors"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <Badge className="rounded px-1.5 py-0.5 text-xs">
-                        {center.socialServicesBlock}
-                      </Badge>
-                      <span className="text-xs font-bold text-arrels-dark">
-                        {getDistrictName(center.district)}
-                      </span>
-                    </div>
-                    <p className="mt-1 font-bold text-arrels-ink leading-snug">{center.name}</p>
-                    <p className="text-xs text-arrels-dark">
-                      {center.address}
-                      {center.publicPhone ? ` · ${center.publicPhone}` : ''}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs font-bold text-arrels-dark">
-                CUESB (24h): 900 703 030 · SIS · SAIER
-              </p>
-            )}
-          </div>
-        </PopoverContent>
-      </Popover>
+  // ------------------------------------------------------------------ UI pieces
+
+  const searchInput = (className?: string) => (
+    <div className={cn('relative', className)}>
+      <label htmlFor="guide-search" className="sr-only">
+        {g.searchLabel}
+      </label>
+      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        id="guide-search"
+        type="search"
+        enterKeyHint="search"
+        autoComplete="off"
+        value={filters.q}
+        onChange={(e) => updateFilters((prev) => ({ ...prev, q: e.target.value }))}
+        placeholder={g.searchPlaceholder}
+        className="h-10 bg-background pl-9 pr-9 text-[15px]"
+      />
+      {filters.q && (
+        <button
+          type="button"
+          onClick={() => updateFilters((prev) => ({ ...prev, q: '' }))}
+          aria-label={g.clear}
+          className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      )}
     </div>
   );
 
-  return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground">
-      {/* Cabecera superior limpia estilo Soliguia */}
-      <header className="border-b border-border/80 bg-background py-2">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-3 min-w-0">
-            <ArrelsLogo compact={embedded} />
-            <h1 className="hidden sm:block font-editorial text-base font-bold text-arrels-ink truncate">
-              {t.appTitle}
-            </h1>
-            <Badge
-              variant="secondary"
-              className="hidden lg:inline-flex px-2.5 py-0.5 text-xs text-primary"
-            >
-              {t.slogan}
-            </Badge>
-          </div>
+  /** Chip de filtro compacto (pictograma Arrels + texto). Se invierte al activarse. */
+  const chipClass =
+    'h-9 shrink-0 gap-1.5 rounded-md border border-border bg-background px-2.5 text-[13px] font-semibold text-foreground shadow-sm hover:bg-muted hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-white';
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            {/* Indicador compacto de conexión / última sincronización */}
-            <div
-              role="status"
-              aria-live="polite"
-              data-testid="connection-status-bar"
-              title={`${extraCopy.syncedLabel}: ${formatSyncTimestamp(syncedAt, lang)}`}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${
-                isOnline
-                  ? 'border-arrels-line bg-muted text-arrels-dark'
-                  : 'border-arrels-warning bg-amber-50 text-arrels-ink'
-              }`}
-            >
-              {isOnline ? (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="inline-block h-2 w-2 rounded-full bg-arrels-success"
-                  />
-                  <span>{t.onlineSynced}</span>
-                  <span className="hidden xl:inline font-normal text-muted-foreground">
-                    · {formatSyncTimestamp(syncedAt, lang)}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <WifiOffIcon className="h-3.5 w-3.5 text-arrels-warning" />
-                  <span>{t.offlineBanner}</span>
-                </>
-              )}
-            </div>
+  const openNowToggle = (
+    <Toggle
+      pressed={filters.openNow}
+      onPressedChange={(v) => updateFilters((prev) => ({ ...prev, openNow: v }))}
+      className={chipClass}
+    >
+      <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', filters.openNow ? 'bg-white' : 'bg-arrels-success-dark')} />
+      {g.openNow}
+    </Toggle>
+  );
 
-            {/* Selector de idioma ES | CA */}
-            <div
-              className="inline-flex rounded-lg border border-border bg-background p-0.5"
-              role="group"
-              aria-label="Idioma"
-            >
-              {(['es', 'ca'] as Lang[]).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => updateFilters((prev) => ({ ...prev, lang: code }))}
-                  aria-pressed={lang === code}
-                  className={`rounded-md px-2.5 py-1 text-xs font-bold uppercase transition-colors ${
-                    lang === code
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-foreground hover:bg-secondary'
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
+  const categoryToggles = SERVICE_CATEGORIES.map((cat) => {
+    const on = filters.services.includes(cat);
+    return (
+      <Toggle
+        key={cat}
+        pressed={on}
+        onPressedChange={() => selectCategory(cat)}
+        className={chipClass}
+      >
+        <GuideIcon kind={cat} size={20} tone={on ? 'white' : 'brand'} />
+        <span>{CATEGORY_LABELS[lang][cat]}</span>
+        {on && <X className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />}
+      </Toggle>
+    );
+  });
 
-            <Button type="button" size="sm" onClick={() => setPdfModalOpen(true)}>
-              <PrinterIcon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t.downloadPdf}</span>
-              <span className="sm:hidden">PDF</span>
-              {filters.selected.length > 0 && (
-                <span className="tabular-nums rounded-full bg-background text-primary px-1.5 py-0.5 text-xs leading-none">
-                  {filters.selected.length}
-                </span>
-              )}
+  const quickToggles = (
+    <>
+      {openNowToggle}
+      <Toggle
+        pressed={filters.women}
+        onPressedChange={(v) => updateFilters((prev) => ({ ...prev, women: v }))}
+        className={chipClass}
+      >
+        <GuideIcon kind="women" size={20} tone={filters.women ? 'white' : 'brand'} />
+        {g.women}
+      </Toggle>
+      <Toggle
+        pressed={filters.pets}
+        onPressedChange={(v) => updateFilters((prev) => ({ ...prev, pets: v }))}
+        className={chipClass}
+      >
+        <GuideIcon kind="pets" size={20} tone={filters.pets ? 'white' : 'brand'} />
+        {g.pets}
+      </Toggle>
+    </>
+  );
+
+  const toggleDistrict = (id: BarcelonaDistrictId) =>
+    updateFilters((prev) => ({
+      ...prev,
+      districts: prev.districts.includes(id)
+        ? prev.districts.filter((d) => d !== id)
+        : [...prev.districts, id],
+    }));
+
+  const districtLabel =
+    filters.districts.length === 0
+      ? g.anyDistrict
+      : filters.districts.length === 1
+        ? getDistrictName(filters.districts[0])
+        : g.districtsCount(filters.districts.length);
+
+  /** Selector de distritos con búsqueda y selección múltiple (shadcn Command). */
+  const districtPicker = (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          className={cn(
+            'h-10 max-w-[42%] shrink-0 gap-1.5 bg-background px-3 shadow-md lg:max-w-none',
+            filters.districts.length > 0 && 'border-primary text-primary'
+          )}
+          aria-label={`${g.districtLabel}: ${districtLabel}`}
+        >
+          <MapPin className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {filters.districts.length === 0 && !isDesktop ? g.districtLabel : districtLabel}
+          </span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-0">
+        <Command>
+          <CommandInput placeholder={g.districtSearch} />
+          <CommandList className="max-h-[50vh]">
+            <CommandEmpty>{g.noDistrict}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem
+                value={g.anyDistrict}
+                onSelect={() => updateFilters((prev) => ({ ...prev, districts: [] }))}
+                className="h-10"
+              >
+                <Check className={cn('h-4 w-4', filters.districts.length === 0 ? 'opacity-100' : 'opacity-0')} />
+                {g.anyDistrict}
+              </CommandItem>
+              {BARCELONA_DISTRICTS.map((d) => {
+                const on = filters.districts.includes(d.id);
+                return (
+                  <CommandItem key={d.id} value={d.name} onSelect={() => toggleDistrict(d.id)} className="h-10">
+                    <Check className={cn('h-4 w-4', on ? 'opacity-100' : 'opacity-0')} />
+                    {d.name}
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+
+  const socialServicesList = (
+    <div className="divide-y divide-border">
+      <a href="tel:900703030" className="flex items-center gap-3 px-4 py-3 hover:bg-muted">
+        <Phone className="h-4 w-4 text-primary" aria-hidden="true" />
+        <span className="flex-1 text-sm font-semibold">{g.urgentPhone}</span>
+        <span className="tabular-nums text-sm font-semibold text-primary">900 703 030</span>
+      </a>
+      {filtered.socialServices.map((center) => (
+        <button
+          key={center.id}
+          type="button"
+          onClick={() => {
+            setSocialOpen(false);
+            setActiveCenter(center);
+          }}
+          className="block w-full px-4 py-2.5 text-left hover:bg-muted"
+        >
+          <span className="block text-sm font-semibold leading-snug">{center.name}</span>
+          <span className="block text-xs text-muted-foreground">{center.address}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const offlineStatus =
+    offline.kind === 'unknown' ? null : (
+      <p className="flex items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+        {offline.kind === 'saving' ? (
+          <>
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            {g.offlineSaving(offline.pct)}
+          </>
+        ) : offline.kind === 'ready' ? (
+          <>
+            <CloudCheck className="h-3.5 w-3.5 text-arrels-success-dark" aria-hidden="true" />
+            {g.offlineReady}
+          </>
+        ) : (
+          <>
+            <CloudDownload className="h-3.5 w-3.5" aria-hidden="true" />
+            {g.offlinePartial}
+          </>
+        )}
+      </p>
+    );
+
+  const resultsBody = (
+    <>
+      {loading && !catalog && <p className="px-4 py-10 text-center text-sm text-muted-foreground">{g.loading}</p>}
+      {syncError && !catalog && (
+        <p role="alert" className="m-4 rounded-md bg-muted p-4 text-sm font-semibold">
+          {g.noData}
+        </p>
+      )}
+      {catalog && results.length === 0 && (
+        <div className="px-4 py-10 text-center">
+          <p className="font-semibold">{g.noResults}</p>
+          <p className="text-sm text-muted-foreground">{g.noResultsHint}</p>
+          {filtersActive && (
+            <Button variant="outline" size="sm" className="mt-3" onClick={clearAllFilters}>
+              {g.clear}
             </Button>
+          )}
+        </div>
+      )}
+      {catalog && results.length > 0 && (
+        <ul className="divide-y divide-border">
+          {results.map(({ center, open, distance }) => (
+            <li key={center.id}>
+              <ResultRow
+                center={center}
+                open={open}
+                distance={distance}
+                active={activeCenter?.id === center.id}
+                inPdf={selectedSet.has(center.id)}
+                activeCategory={activeCategory}
+                lang={lang}
+                g={g}
+                now={nowTick}
+                onSelect={setActiveCenter}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
 
-            {!embedded && (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/backoffice">{t.backofficeLink}</Link>
-              </Button>
-            )}
-          </div>
+  const resultsSummary = (
+    <div className="flex items-center justify-between gap-2 text-[13px]">
+      <p aria-live="polite">
+        <span className="font-semibold">{catalog ? g.places(results.length) : ''}</span>
+        {catalog && results.length > 1 && (
+          <span className="text-muted-foreground"> · {userLocation ? g.sortedByDistance : g.sortedOpenFirst}</span>
+        )}
+      </p>
+      {filtersActive && (
+        <Button variant="link" size="sm" className="h-auto px-0 text-[13px]" onClick={clearAllFilters}>
+          {g.clear}
+        </Button>
+      )}
+    </div>
+  );
+
+  const footerMeta = (
+    <div className="space-y-2 px-4 py-3">
+      {offlineStatus}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span>
+          {g.savedOn}: {formatDate(syncedAt, lang)}
+        </span>
+        <button type="button" onClick={handleCopyLink} className="inline-flex items-center gap-1 underline-offset-2 hover:underline">
+          <Link2 className="h-3 w-3" aria-hidden="true" />
+          {copiedLink ? g.linkCopied : g.shareLink}
+        </button>
+        {!embedded && (
+          <Link href="/backoffice" className="underline-offset-2 hover:underline">
+            {g.staffArea}
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+
+  const map = catalog ? (
+    <GuideMap
+      centers={sortedCenters}
+      socialServices={filtered.socialServices}
+      activeCenterId={activeCenter?.id ?? null}
+      activeCategory={activeCategory}
+      userLocation={userLocation}
+      lang={lang}
+      onSelectCenter={setActiveCenter}
+      className="h-full w-full"
+      showZoomControl={isDesktop}
+      fitPadding={fitPadding}
+    />
+  ) : (
+    <div className="flex h-full items-center justify-center bg-muted text-sm text-muted-foreground">
+      {syncError ? g.noData : g.loading}
+    </div>
+  );
+
+  // ------------------------------------------------------------------ Layout
+  // Mismo patrón en móvil y escritorio: el mapa ocupa todo y los controles flotan encima.
+  // La lista se abre bajo demanda (cajón inferior en móvil, panel lateral en escritorio).
+
+  const socialButton = (
+    <Button
+      variant="outline"
+      className={cn('h-11 justify-start gap-2 bg-background px-3 shadow-md', !isDesktop && 'flex-1')}
+      onClick={isDesktop ? undefined : () => setSocialOpen(true)}
+    >
+      <ShieldCheck className="h-4 w-4 text-primary" />
+      <span className="truncate">{g.urgentShort}</span>
+    </Button>
+  );
+
+  const listButton = (
+    <Button
+      className={cn('h-11 gap-2 px-4 shadow-md', !isDesktop && 'flex-1')}
+      onClick={() => setListOpen(!listOpen)}
+      aria-expanded={listOpen}
+    >
+      <List className="h-4 w-4" />
+      {g.seeList}
+      {catalog && <span className="tabular-nums opacity-80">· {results.length}</span>}
+    </Button>
+  );
+
+  return (
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-background text-foreground">
+      <header className="z-[1001] flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-3">
+        <ArrelsLogo compact />
+        <div className="ml-auto flex items-center gap-1.5">
+          {!isOnline && (
+            <span
+              role="status"
+              data-testid="connection-status-bar"
+              title={g.offlineUsingSaved}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-muted px-2.5 text-xs font-semibold"
+            >
+              <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{g.offlineNow}</span>
+            </span>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 px-2.5"
+            onClick={() => setPdfModalOpen(true)}
+            aria-label={g.printGuide}
+          >
+            <Printer className="h-4 w-4" />
+            <span className="hidden sm:inline">{g.printGuide}</span>
+            {filters.selected.length > 0 && <span className="tabular-nums text-primary">{filters.selected.length}</span>}
+          </Button>
+          <LanguageSwitcher lang={lang} onChange={changeLang} />
         </div>
       </header>
 
-      {/* Buscador dual compacto + Pestañas horizontales de categoría */}
-      <section aria-label={t.filtersTitle}>
-        <div className="bg-gradient-to-r from-[#3D0E02] via-[#581402] to-[#7D1D03] px-4 sm:px-6 py-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSearchDistrictOpen(false);
-            }}
-            className="mx-auto w-full max-w-5xl flex flex-col sm:flex-row items-stretch gap-2"
+      {!isOnline && (
+        <p className="shrink-0 border-b border-border bg-muted px-3 py-1 text-xs text-arrels-dark">
+          {g.offlineUsingSaved} · {g.savedOn.toLowerCase()} {formatDate(syncedAt, lang)}
+        </p>
+      )}
+
+      <section className="relative min-h-0 flex-1" aria-label={g.map}>
+        <div className="absolute inset-0">{map}</div>
+
+        {/* Escritorio: panel de lista bajo demanda */}
+        {listOpenDesktop && (
+          <aside
+            className="absolute inset-y-0 left-0 z-[1000] flex w-[420px] flex-col border-r border-border bg-background shadow-xl"
+            aria-label={g.list}
           >
-            <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 rounded-xl bg-white shadow-[0_8px_22px_rgba(29,29,27,0.18)] divide-y sm:divide-y-0 sm:divide-x divide-border/70">
-              {/* Campo 1: Qué buscas */}
-              <div className="relative flex flex-col justify-center px-3.5 py-1.5">
-                <label
-                  htmlFor="frontoffice-search"
-                  className="text-xs font-bold tracking-wide text-arrels-dark"
-                >
-                  {extraCopy.whatLookingFor}
-                </label>
-                <div className="flex items-center gap-2">
-                  <SearchIcon className="h-4 w-4 shrink-0 text-primary" />
-                  <Input
-                    id="frontoffice-search"
-                    type="search"
-                    value={filters.q}
-                    onChange={(e) => updateFilters((prev) => ({ ...prev, q: e.target.value }))}
-                    placeholder={t.searchPlaceholder}
-                    className="h-7 border-0 bg-transparent px-0 py-0 text-sm shadow-none focus-visible:ring-0"
-                  />
-                  {filters.q && (
-                    <button
-                      type="button"
-                      onClick={() => updateFilters((prev) => ({ ...prev, q: '' }))}
-                      aria-label={t.clearFilters}
-                      className="rounded p-0.5 text-muted-foreground hover:text-primary"
-                    >
-                      <XIcon className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Campo 2: Distrito */}
-              <div className="relative flex flex-col justify-center px-3.5 py-1.5">
-                <span className="text-xs font-bold tracking-wide text-arrels-dark">
-                  {extraCopy.whereLabel}
-                </span>
-                <Popover open={searchDistrictOpen} onOpenChange={setSearchDistrictOpen}>
-                  <div className="flex items-center justify-between gap-2">
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        className="flex-1 text-left text-sm font-bold text-arrels-ink truncate hover:text-primary"
-                      >
-                        {districtDisplayValue}
-                      </button>
-                    </PopoverTrigger>
-                    {filters.districts.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => updateFilters((prev) => ({ ...prev, districts: [] }))}
-                        aria-label={extraCopy.clearDistricts}
-                        className="rounded p-0.5 text-muted-foreground hover:text-primary"
-                      >
-                        <XIcon className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                    <PopoverTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={t.districtsLabel}
-                        className="rounded p-1 text-primary hover:bg-secondary"
-                      >
-                        <MapPinIcon className="h-4 w-4" />
-                      </button>
-                    </PopoverTrigger>
-                  </div>
-                  <PopoverContent align="end" aria-label={t.districtsLabel}>
-                    {renderDistrictPopoverBody()}
-                  </PopoverContent>
-                </Popover>
-              </div>
+            <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
+              <div className="flex-1">{resultsSummary}</div>
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setListOpen(false)} aria-label={g.map}>
+                <X className="h-4 w-4" />
+              </Button>
             </div>
+            <div className="arrels-thin-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {resultsBody}
+              <Separator />
+              {footerMeta}
+            </div>
+          </aside>
+        )}
 
-            <Button
-              type="submit"
-              size="lg"
-              aria-label={extraCopy.searchBtnLabel}
-              className="h-auto rounded-xl px-4 py-2.5 shadow-[0_6px_16px_rgba(72,17,2,0.35)] sm:w-12"
-            >
-              <SearchIcon className="h-5 w-5" />
-              <span className="sm:hidden">{extraCopy.searchBtnLabel}</span>
-            </Button>
-          </form>
+        {/* Controles flotantes: 1) buscar + distritos  2) abierto, mujeres, animales  3) categorías */}
+        <div
+          className={cn(
+            'pointer-events-none absolute top-0 z-[1000] space-y-2 p-2 lg:p-3',
+            isDesktop ? (listOpenDesktop ? 'left-[420px] right-16' : 'left-0 right-16') : 'inset-x-0'
+          )}
+        >
+          <div className={cn('pointer-events-auto flex gap-2', isDesktop && 'max-w-[620px]')}>
+            {searchInput('flex-1 rounded-md shadow-md')}
+            {districtPicker}
+          </div>
+          <div
+            className={cn(
+              'pointer-events-auto flex gap-1.5',
+              isDesktop ? 'flex-wrap' : '-mx-2 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+            )}
+          >
+            {quickToggles}
+          </div>
+          <div
+            className={cn(
+              'pointer-events-auto flex gap-1.5 pb-1',
+              isDesktop ? 'flex-wrap' : '-mx-2 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+            )}
+          >
+            {categoryToggles}
+          </div>
         </div>
 
-        {/* Pestañas horizontales por categoría */}
-        <nav aria-label={t.servicesLabel} className="border-b border-border/80 bg-background">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 flex items-center gap-1 overflow-x-auto arrels-thin-scroll">
-            <button
-              type="button"
-              onClick={() => selectSingleCategory('all')}
-              aria-pressed={filters.services.length === 0}
-              className={`shrink-0 border-b-2 px-2.5 py-2.5 text-xs font-bold whitespace-nowrap transition-colors ${
-                filters.services.length === 0
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-arrels-dark hover:text-arrels-ink'
-              }`}
-            >
-              {extraCopy.allTab}
-            </button>
+        {/* Botón "Cerca de mí" */}
+        <div className={cn('absolute right-3 z-[1000] flex flex-col items-end gap-2', isDesktop ? 'bottom-[104px]' : 'bottom-20')}>
+          {geoState === 'denied' && (
+            <p role="alert" className="max-w-[220px] rounded-md bg-background px-3 py-2 text-xs shadow-md">
+              {g.locationDenied}
+            </p>
+          )}
+          <Button
+            variant={userLocation ? 'default' : 'outline'}
+            size="icon"
+            className={cn('h-11 w-11 shadow-md', !userLocation && 'bg-background')}
+            onClick={toggleNearMe}
+            aria-pressed={Boolean(userLocation)}
+            aria-label={g.nearMe}
+            title={g.nearMe}
+          >
+            {geoState === 'locating' ? <Loader2 className="h-5 w-5 animate-spin" /> : <LocateFixed className="h-5 w-5" />}
+          </Button>
+        </div>
 
-            {SERVICE_CATEGORIES.map((cat) => {
-              const active = filters.services.includes(cat);
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => selectSingleCategory(cat)}
-                  aria-pressed={active}
-                  className={`shrink-0 border-b-2 px-2.5 py-2.5 text-xs font-bold whitespace-nowrap transition-colors ${
-                    active
-                      ? 'border-primary text-primary'
-                      : 'border-transparent text-arrels-dark hover:text-arrels-ink'
-                  }`}
-                >
-                  {CATEGORY_LABELS[lang][cat]}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-      </section>
-
-      {/* Contenido principal: prioridad absoluta al mapa */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 py-3.5 space-y-3">
-        {/* Barra única: filtros rápidos + conteo + selector Mapa / Lista */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={filters.openNow ? 'default' : 'outline'}
-              aria-pressed={filters.openNow}
-              onClick={() => updateFilters((prev) => ({ ...prev, openNow: !prev.openNow }))}
-              className={`h-8 rounded-full px-3 ${
-                filters.openNow
-                  ? 'border-arrels-success-dark bg-arrels-success-dark hover:bg-arrels-success-dark/90'
-                  : ''
-              }`}
-            >
-              <ClockIcon className="h-3.5 w-3.5" />
-              <span>{t.openNowFilter}</span>
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant={filters.women ? 'default' : 'outline'}
-              aria-pressed={filters.women}
-              onClick={() => updateFilters((prev) => ({ ...prev, women: !prev.women }))}
-              className="h-8 rounded-full px-3"
-            >
-              <WomenIcon className="h-3.5 w-3.5" />
-              <span>{t.womenFilter}</span>
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant={filters.pets ? 'default' : 'outline'}
-              aria-pressed={filters.pets}
-              onClick={() => updateFilters((prev) => ({ ...prev, pets: !prev.pets }))}
-              className="h-8 rounded-full px-3"
-            >
-              <PetIcon className="h-3.5 w-3.5" />
-              <span>{t.petsFilter}</span>
-            </Button>
-
-            <Popover open={pillDistrictOpen} onOpenChange={setPillDistrictOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={filters.districts.length > 0 ? 'default' : 'outline'}
-                  className={`h-8 rounded-full px-3 ${
-                    filters.districts.length > 0 ? 'bg-arrels-ink hover:bg-arrels-dark' : ''
-                  }`}
-                >
-                  <SlidersIcon className="h-3.5 w-3.5" />
-                  <span>
-                    {extraCopy.districtsCount}
-                    {filters.districts.length > 0 ? ` (${filters.districts.length})` : ''}
-                  </span>
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="start" aria-label={t.districtsLabel}>
-                {renderDistrictPopoverBody()}
+        {/* Barra inferior: servicios sociales (siempre visibles) + abrir lista */}
+        <div
+          data-testid="social-services-block"
+          className={cn(
+            'absolute bottom-4 z-[1000] flex gap-2',
+            isDesktop ? (listOpenDesktop ? 'left-[436px]' : 'left-4') : 'inset-x-3'
+          )}
+        >
+          {isDesktop ? (
+            <Popover open={socialOpen} onOpenChange={setSocialOpen}>
+              <PopoverTrigger asChild>{socialButton}</PopoverTrigger>
+              <PopoverContent side="top" align="start" className="w-96 p-0">
+                <div className="border-b border-border px-4 py-3">
+                  <p className="text-sm font-semibold">{g.urgentTitle}</p>
+                  <p className="text-xs text-muted-foreground">{g.urgentSubtitle}</p>
+                </div>
+                <div className="max-h-[50vh] overflow-y-auto">{socialServicesList}</div>
               </PopoverContent>
             </Popover>
-
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleCopyLink}
-              className="h-8 rounded-full px-3"
-            >
-              <LinkIcon className="h-3.5 w-3.5" />
-              <span>{copiedLink ? t.linkCopied : t.copyLink}</span>
-            </Button>
-
-            {filtersActive && (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={clearAllFilters}
-                className="h-8 rounded-full px-3 text-primary hover:bg-primary hover:text-primary-foreground"
-              >
-                <XIcon className="h-3.5 w-3.5" />
-                <span>{t.clearFilters}</span>
-              </Button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {filters.view === 'list' && renderSocialServicesPinTrigger()}
-
-            <p className="text-xs sm:text-sm font-bold text-arrels-ink">
-              <span className="tabular-nums text-primary text-sm sm:text-base">
-                {filtered.centers.length}
-              </span>{' '}
-              {t.resultsCount}
-            </p>
-
-            {filters.selected.length > 0 && (
-              <Badge className="tabular-nums bg-arrels-ink text-white text-xs">
-                {filters.selected.length} {extraCopy.selectedPdfCount}
-              </Badge>
-            )}
-
-            <div
-              className="inline-flex rounded-xl border border-border bg-background p-0.5"
-              role="group"
-              aria-label="Vista"
-            >
-              <button
-                type="button"
-                aria-pressed={filters.view === 'map'}
-                onClick={() => updateFilters((prev) => ({ ...prev, view: 'map' }))}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                  filters.view === 'map'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-foreground hover:bg-secondary'
-                }`}
-              >
-                <MapIcon className="h-3.5 w-3.5" />
-                <span>{t.mapView}</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={filters.view === 'list'}
-                onClick={() => updateFilters((prev) => ({ ...prev, view: 'list' }))}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                  filters.view === 'list'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-foreground hover:bg-secondary'
-                }`}
-              >
-                <ListIcon className="h-3.5 w-3.5" />
-                <span>{t.listView}</span>
-              </button>
-            </div>
-          </div>
+          ) : (
+            socialButton
+          )}
+          {listButton}
         </div>
+      </section>
 
-        {/* Estado de carga / error sin cache */}
-        {loading && !catalog && (
-          <Card className="bg-muted p-8 text-center text-sm font-bold text-arrels-dark shadow-none">
-            {extraCopy.loadingText}
-          </Card>
-        )}
+      {/* ---------- Cajones móviles ---------- */}
+      {!isDesktop && (
+        <>
+          <Drawer open={listOpenMobile} onOpenChange={setListOpen}>
+            <DrawerContent className="h-[85dvh]">
+              <DrawerHeader className="pb-2 text-left">
+                <DrawerTitle className="sr-only">{g.list}</DrawerTitle>
+                <DrawerDescription className="sr-only">{g.places(results.length)}</DrawerDescription>
+                {resultsSummary}
+              </DrawerHeader>
+              <Separator />
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                {resultsBody}
+                <Separator />
+                {footerMeta}
+              </div>
+            </DrawerContent>
+          </Drawer>
 
-        {syncError && !catalog && (
-          <div
-            role="alert"
-            className="rounded-2xl border-2 border-arrels-warning bg-amber-50 p-6 text-center text-sm font-bold text-arrels-ink"
-          >
-            {extraCopy.errorOfflineEmpty}
-          </div>
-        )}
-
-        {/* Modo Mapa: mapa completo protagonista (con SIS/SAIER/CUESB fijados en el mapa) */}
-        {catalog && filters.view === 'map' && (
-          <div className="w-full">
-            {useOfflineMap ? (
-              <OfflineBarcelonaMap
-                centers={filtered.centers}
-                socialServices={filtered.socialServices}
-                activeCenterId={activeCenter?.id ?? null}
-                selectedForPdfIds={selectedSet}
-                lang={lang}
-                headerExtra={renderSocialServicesPinTrigger()}
-                onSelectCenter={(c) => setActiveCenter(c)}
-              />
-            ) : (
-              <OnlineLeafletMap
-                centers={filtered.centers}
-                socialServices={filtered.socialServices}
-                activeCenterId={activeCenter?.id ?? null}
-                selectedForPdfIds={selectedSet}
-                lang={lang}
-                headerExtra={renderSocialServicesPinTrigger()}
-                onSelectCenter={(c) => setActiveCenter(c)}
-              />
-            )}
-          </div>
-        )}
-
-        {/* Modo Lista: cards compactas */}
-        {catalog && filters.view === 'list' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-            {filtered.centers.length === 0 ? (
-              <Card className="col-span-full bg-muted p-6 text-sm font-bold text-arrels-dark shadow-none">
-                {t.noResults}
-              </Card>
-            ) : (
-              filtered.centers.map((center, index) => {
-                const num = index + 1;
-                const openState = isCenterOpenNow(center, nowTick);
-                const hasWomen = centerSupportsWomen(center);
-                const hasPets = centerSupportsPets(center);
-                const isPdfSelected = selectedSet.has(center.id);
-                const primarySchedule =
-                  center.services.length > 0
-                    ? formatSchedule(center.services[0].schedule, lang)
-                    : null;
-
-                return (
-                  <Card
-                    key={center.id}
-                    className={`flex flex-col justify-between overflow-hidden transition-shadow hover:shadow-md ${
-                      activeCenter?.id === center.id ? 'border-2 border-primary' : 'border-border'
-                    }`}
-                  >
-                    <div>
-                      <CardHeader className="bg-[#481102] px-4 py-3 text-white space-y-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <span className="tabular-nums mt-0.5 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-white/15 px-1.5 text-xs font-bold text-white">
-                            {num}
-                          </span>
-                          <div className="min-w-0">
-                            <CardTitle className="text-base text-white leading-snug">
-                              {center.name}
-                            </CardTitle>
-                            <p className="text-pretty mt-0.5 text-xs text-[#FAF3F0]/90">
-                              {center.address} · {getDistrictName(center.district)}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {openState === true && (
-                            <Badge variant="success" className="gap-1 text-xs">
-                              <span
-                                aria-hidden="true"
-                                className="h-1.5 w-1.5 rounded-full bg-[#155724]"
-                              />
-                              <span>{t.openNowBadge}</span>
-                            </Badge>
-                          )}
-                          {openState === false && (
-                            <Badge variant="closed" className="gap-1 text-xs">
-                              <span
-                                aria-hidden="true"
-                                className="h-1.5 w-1.5 rounded-full bg-[#8A2003]"
-                              />
-                              <span>{t.closedNowBadge}</span>
-                            </Badge>
-                          )}
-                          {hasWomen && (
-                            <Badge className="border-transparent bg-white/15 text-white gap-1 text-xs">
-                              <WomenIcon className="h-3 w-3" />
-                              <span>{extraCopy.womenTag}</span>
-                            </Badge>
-                          )}
-                          {hasPets && (
-                            <Badge className="border-transparent bg-white/15 text-white gap-1 text-xs">
-                              <PetIcon className="h-3 w-3" />
-                              <span>{extraCopy.petsTag}</span>
-                            </Badge>
-                          )}
-                        </div>
-                      </CardHeader>
-
-                      <CardContent className="space-y-2.5 px-4 py-3">
-                        {(primarySchedule || center.publicTransport) && (
-                          <div className="space-y-1">
-                            {primarySchedule && (
-                              <p className="text-pretty flex items-start gap-2 text-xs text-arrels-dark">
-                                <ClockIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                                <span className="line-clamp-1">{primarySchedule}</span>
-                              </p>
-                            )}
-                            {center.publicTransport && (
-                              <p className="text-pretty flex items-start gap-2 text-xs text-arrels-dark">
-                                <TrainIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                                <span className="line-clamp-1">{center.publicTransport}</span>
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
-                          {center.services.slice(0, 4).map((srv) => (
-                            <span
-                              key={srv.id}
-                              className="inline-flex items-center gap-1.5 text-xs font-bold text-arrels-ink"
-                            >
-                              <CategoryIcon
-                                category={srv.category}
-                                className="h-3.5 w-3.5 shrink-0 text-[#481102]"
-                              />
-                              <span>{CATEGORY_LABELS[lang][srv.category]}</span>
-                            </span>
-                          ))}
-                          {center.services.length > 4 && (
-                            <span className="tabular-nums text-xs font-bold text-primary">
-                              +{center.services.length - 4}
-                            </span>
-                          )}
-                        </div>
-                      </CardContent>
-                    </div>
-
-                    <CardFooter className="flex-wrap justify-between gap-2 border-t border-border/60 bg-[#FAF3F0]/40 px-4 py-2.5">
-                      <label className="inline-flex items-center gap-2 text-xs font-bold text-arrels-dark cursor-pointer">
-                        <Checkbox
-                          checked={isPdfSelected}
-                          onCheckedChange={() => toggleSelectedForPdf(center.id)}
-                        />
-                        <span>{t.selectForPdf}</span>
-                      </label>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {center.publicPhone ? (
-                          <Button asChild variant="outline" size="sm" className="h-8">
-                            <a href={`tel:${center.publicPhone.replace(/\s+/g, '')}`}>
-                              <PhoneIcon className="h-3.5 w-3.5 text-primary" />
-                              <span className="tabular-nums">{center.publicPhone}</span>
-                            </a>
-                          </Button>
-                        ) : (
-                          <Button asChild variant="outline" size="sm" className="h-8">
-                            <a
-                              href={resolveGoogleMapsLink(center)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              <ExternalLinkIcon className="h-3.5 w-3.5 text-primary" />
-                              <span>Maps</span>
-                            </a>
-                          </Button>
-                        )}
-
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="h-8"
-                          onClick={() => setActiveCenter(center)}
-                        >
-                          {extraCopy.viewDetails}
-                        </Button>
-                      </div>
-                    </CardFooter>
-                  </Card>
-                );
-              })
-            )}
-          </div>
-        )}
-      </main>
+          <Drawer open={socialOpen} onOpenChange={setSocialOpen}>
+            <DrawerContent>
+              <DrawerHeader className="text-left">
+                <DrawerTitle>{g.urgentTitle}</DrawerTitle>
+                <DrawerDescription>{g.urgentSubtitle}</DrawerDescription>
+              </DrawerHeader>
+              <div className="max-h-[60dvh] overflow-y-auto pb-6">{socialServicesList}</div>
+            </DrawerContent>
+          </Drawer>
+        </>
+      )}
 
       <CenterDetailDrawer
         center={activeCenter}
@@ -1009,6 +984,7 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
         isSelectedForPdf={activeCenter ? selectedSet.has(activeCenter.id) : false}
         onToggleSelectForPdf={toggleSelectedForPdf}
         onClose={() => setActiveCenter(null)}
+        distanceMeters={activeCenter ? distanceById.get(activeCenter.id) ?? null : null}
       />
 
       <PdfDownloadModal

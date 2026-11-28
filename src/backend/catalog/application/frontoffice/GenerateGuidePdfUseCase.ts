@@ -30,7 +30,7 @@ export interface GenerateGuidePdfInput {
 }
 
 const VALID_MODES = new Set<PdfGuideMode>(['full', 'filtered', 'selected']);
-const VALID_LANGS = new Set<Lang>(['ca', 'es']);
+const VALID_LANGS = new Set<Lang>(['ca', 'es', 'en']);
 const VALID_DISTRICTS = new Set<BarcelonaDistrictId>(BARCELONA_DISTRICTS.map((d) => d.id));
 const VALID_CATEGORIES = new Set<ServiceCategory>(SERVICE_CATEGORIES);
 
@@ -59,6 +59,67 @@ const CATEGORY_FILTER_LABELS: Record<Lang, Record<ServiceCategory, string>> = {
     atencion_sanitaria: 'Atenció sanitària',
     otros: 'Altres serveis',
   },
+  en: {
+    dormir: 'Sleeping',
+    descansar: 'Resting',
+    alimentacion: 'Food',
+    higiene: 'Showers and hygiene',
+    consigna: 'Storing your things',
+    asesoramiento: 'Advice and rights',
+    insercion_laboral: 'Finding work',
+    drogodependencias: 'If you use drugs',
+    atencion_sanitaria: 'Health',
+    otros: 'Other services',
+  },
+};
+
+const SUMMARY_COPY: Record<
+  Lang,
+  {
+    full: string;
+    selected: string;
+    filteredAll: string;
+    districts: string;
+    services: string;
+    women: string;
+    pets: string;
+    openNow: string;
+    search: string;
+  }
+> = {
+  es: {
+    full: 'Guía completa',
+    selected: 'Lugares elegidos',
+    filteredAll: 'Guía filtrada',
+    districts: 'Distritos',
+    services: 'Temas',
+    women: 'Para mujeres',
+    pets: 'Con animales',
+    openNow: 'Abierto al generar',
+    search: 'Búsqueda',
+  },
+  ca: {
+    full: 'Guia completa',
+    selected: 'Llocs escollits',
+    filteredAll: 'Guia filtrada',
+    districts: 'Districtes',
+    services: 'Temes',
+    women: 'Per a dones',
+    pets: 'Amb animals',
+    openNow: 'Obert en generar-la',
+    search: 'Cerca',
+  },
+  en: {
+    full: 'Full guide',
+    selected: 'Chosen places',
+    filteredAll: 'Filtered guide',
+    districts: 'Districts',
+    services: 'Topics',
+    women: 'For women',
+    pets: 'With pets',
+    openNow: 'Open when printed',
+    search: 'Search',
+  },
 };
 
 function normalizeText(value: string): string {
@@ -82,6 +143,7 @@ function matchesTextQuery(center: PublicCenter, normalizedQuery: string): boolea
       s.category,
       CATEGORY_FILTER_LABELS.es[s.category],
       CATEGORY_FILTER_LABELS.ca[s.category],
+      CATEGORY_FILTER_LABELS.en[s.category],
       ...s.subServices,
       s.publicNotes ?? '',
     ]),
@@ -96,7 +158,7 @@ function matchesServiceFilters(
   women: boolean,
   pets: boolean,
   openNow: boolean,
-  now: Date
+  now: Date,
 ): boolean {
   if (servicesSet && !servicesSet.has(service.category)) {
     return false;
@@ -113,57 +175,34 @@ function matchesServiceFilters(
   return true;
 }
 
-function buildFilterSummary(
-  mode: PdfGuideMode,
-  lang: Lang,
-  input: GenerateGuidePdfInput,
-  selectedCount: number
-): string {
-  if (mode === 'full') {
-    return lang === 'ca' ? 'Guia completa' : 'Guía completa';
-  }
-  if (mode === 'selected') {
-    return lang === 'ca'
-      ? `Selecció individual (${selectedCount} recursos)`
-      : `Selección individual (${selectedCount} recursos)`;
-  }
+function buildFilterSummary(mode: PdfGuideMode, lang: Lang, input: GenerateGuidePdfInput): string {
+  const copy = SUMMARY_COPY[lang];
+  if (mode === 'full') return copy.full;
+  if (mode === 'selected') return copy.selected;
 
   const parts: string[] = [];
   if (input.districts && input.districts.length > 0) {
-    const names = input.districts.map((d) => getDistrictName(d)).join(', ');
-    parts.push(`${lang === 'ca' ? 'Districtes' : 'Distritos'}: ${names}`);
+    parts.push(`${copy.districts}: ${input.districts.map((d) => getDistrictName(d)).join(', ')}`);
   }
   if (input.services && input.services.length > 0) {
-    const names = input.services.map((s) => CATEGORY_FILTER_LABELS[lang][s]).join(', ');
-    parts.push(`${lang === 'ca' ? 'Serveis' : 'Servicios'}: ${names}`);
+    parts.push(`${copy.services}: ${input.services.map((s) => CATEGORY_FILTER_LABELS[lang][s]).join(', ')}`);
   }
-  if (input.women) {
-    parts.push(lang === 'ca' ? 'Adaptat per a dones' : 'Adaptado para mujeres');
-  }
-  if (input.pets) {
-    parts.push(lang === 'ca' ? 'Admet animals' : 'Admite mascotas');
-  }
-  if (input.openNow) {
-    parts.push(lang === 'ca' ? 'Obert ara' : 'Abierto ahora');
-  }
-  if (input.q && input.q.trim()) {
-    parts.push(`${lang === 'ca' ? 'Cerca' : 'Búsqueda'}: "${input.q.trim()}"`);
-  }
+  if (input.women) parts.push(copy.women);
+  if (input.pets) parts.push(copy.pets);
+  if (input.openNow) parts.push(copy.openNow);
+  if (input.q && input.q.trim()) parts.push(`${copy.search}: "${input.q.trim()}"`);
 
-  if (parts.length === 0) {
-    return lang === 'ca' ? 'Guia filtrada (tots els recursos)' : 'Guía filtrada (todos los recursos)';
-  }
-  return parts.join(' · ');
+  return parts.length === 0 ? copy.filteredAll : parts.join(' · ');
 }
 
 /**
- * Caso de uso para generar la guía imprimible en PDF B&N garantizando la inclusión permanente del bloque de Servicios Sociales.
+ * Caso de uso para generar la guía imprimible en PDF (en color) garantizando la inclusión permanente del bloque de Servicios Sociales.
  */
 export class GenerateGuidePdfUseCase {
   constructor(
     private readonly centerRepo: CenterRepository,
     private readonly pdfGenerator: PdfGeneratorPort,
-    private readonly defaultGuideUrl: string
+    private readonly defaultGuideUrl: string,
   ) {}
 
   async execute(rawInput: GenerateGuidePdfInput = {}): Promise<Buffer> {
@@ -218,7 +257,7 @@ export class GenerateGuidePdfUseCase {
         }
         if (districtSet) {
           const matchesLocationDistrict = center.services.some((s) =>
-            (s.locations ?? []).some((loc) => loc.district && districtSet.has(loc.district))
+            (s.locations ?? []).some((loc) => loc.district && districtSet.has(loc.district)),
           );
           if (!districtSet.has(center.district) && !matchesLocationDistrict) {
             return false;
@@ -228,15 +267,13 @@ export class GenerateGuidePdfUseCase {
           return false;
         }
         if (hasServiceCriteria) {
-          return center.services.some((s) =>
-            matchesServiceFilters(s, serviceSet, women, pets, openNow, now)
-          );
+          return center.services.some((s) => matchesServiceFilters(s, serviceSet, women, pets, openNow, now));
         }
         return true;
       });
     }
 
-    const filterSummary = buildFilterSummary(mode, lang, rawInput, selectedCenters.length);
+    const filterSummary = buildFilterSummary(mode, lang, rawInput);
 
     return this.pdfGenerator.generateGuidePdf({
       mode,
@@ -244,6 +281,7 @@ export class GenerateGuidePdfUseCase {
       centers: selectedCenters,
       socialServices,
       filterSummary,
+      categories: mode === 'filtered' && services.length > 0 ? services : undefined,
       generatedAt: now,
       guideUrl: this.defaultGuideUrl,
     });

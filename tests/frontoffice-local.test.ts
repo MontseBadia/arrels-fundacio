@@ -153,6 +153,15 @@ describe('T5 · Frontoffice PWA local-first: URL filters, filtro local y offline
     expect(parseFiltersFromSearchParams('')).toEqual(DEFAULT_FILTER_STATE);
     expect(hasActiveFilters(DEFAULT_FILTER_STATE)).toBe(false);
 
+    // Inglés: lang=en se respeta y hace round-trip; valores desconocidos → 'es'
+    expect(parseFiltersFromSearchParams('lang=en').lang).toBe('en');
+    expect(parseFiltersFromSearchParams('lang=EN').lang).toBe('en');
+    expect(parseFiltersFromSearchParams('lang=fr').lang).toBe('es');
+    expect(serializeFiltersToSearchParams({ ...DEFAULT_FILTER_STATE, lang: 'en' }).get('lang')).toBe('en');
+    expect(buildPdfApiUrl('full', { ...DEFAULT_FILTER_STATE, lang: 'en' })).toBe('/api/public/pdf?mode=full&lang=en');
+    // Siempre en color: la URL no lleva parámetro de color
+    expect(buildPdfApiUrl('full', DEFAULT_FILTER_STATE)).toBe('/api/public/pdf?mode=full&lang=es');
+
     // Soporta booleanos 'true' y descarta valores inválidos
     const sanitized = parseFiltersFromSearchParams(
       'districts=ciutat-vella,inventado&services=higiene,invalido&women=true&pets=1&openNow=true'

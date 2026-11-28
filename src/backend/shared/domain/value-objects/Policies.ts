@@ -1,4 +1,6 @@
-export type Lang = 'ca' | 'es';
+export type Lang = 'ca' | 'es' | 'en';
+
+export const LANGS: Lang[] = ['es', 'ca', 'en'];
 
 export type ServiceCategory =
   | 'dormir'

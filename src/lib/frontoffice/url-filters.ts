@@ -69,7 +69,7 @@ export function parseFiltersFromSearchParams(
       : input;
 
   const langParam = params.get('lang')?.trim().toLowerCase();
-  const lang: Lang = langParam === 'ca' ? 'ca' : 'es';
+  const lang: Lang = langParam === 'ca' || langParam === 'en' ? langParam : 'es';
 
   const viewParam = params.get('view')?.trim().toLowerCase();
   const view: FrontofficeView = viewParam === 'list' ? 'list' : 'map';

@@ -1,4 +1,4 @@
-import type { Lang, PublicCenter } from '../types';
+import type { Lang, PublicCenter, ServiceCategory } from '../types';
 
 export interface PdfGuideRequest {
   mode: 'full' | 'filtered' | 'selected';
@@ -6,6 +6,8 @@ export interface PdfGuideRequest {
   centers: PublicCenter[];
   socialServices: PublicCenter[];
   filterSummary?: string;
+  /** Si se filtró por tipo de servicio, el PDF solo lista esos temas. */
+  categories?: ServiceCategory[];
   generatedAt: Date;
   guideUrl: string;
 }
