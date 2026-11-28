@@ -3,12 +3,15 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useEffect, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import type { Center } from '@/backend/catalog/domain/types';
 import { BackofficeHeader, type BackofficeUser } from '@/components/backoffice/BackofficeHeader';
 import {
   CenterEditorForm,
   type CenterFormSubmitPayload,
 } from '@/components/backoffice/CenterEditorForm';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 
 const EMPTY_CENTER: Center = {
   id: '',
@@ -85,30 +88,36 @@ export default function NewCenterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-arrels-surface">
+    <div className="min-h-screen bg-muted">
       <BackofficeHeader user={user} activeNav="new-center" />
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
         <div className="mb-4">
-          <Link href="/backoffice" className="text-sm font-medium text-arrels-primary hover:underline">
-            ← Volver al Backoffice
-          </Link>
-          <h1 className="mt-2 font-editorial text-3xl font-bold text-arrels-ink">
+          <Button variant="link" size="sm" asChild className="px-0">
+            <Link href="/backoffice">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Volver al Backoffice
+            </Link>
+          </Button>
+          <h1 className="mt-2 font-editorial text-3xl font-bold text-foreground">
             Alta de nuevo recurso / entidad
           </h1>
-          <p className="text-sm text-arrels-muted">
+          <p className="text-sm text-muted-foreground">
             Completa la ficha pública, los datos confidenciales de llamada y sus servicios.
           </p>
         </div>
 
         {loading ? (
-          <div className="rounded-xl border border-arrels-line bg-white p-8 text-center text-sm text-arrels-muted">
-            Cargando editor...
-          </div>
+          <Card>
+            <CardContent className="p-8 text-center text-sm text-muted-foreground">
+              Cargando editor...
+            </CardContent>
+          </Card>
         ) : (
           <CenterEditorForm
             mode="backoffice"
             initialCenter={EMPTY_CENTER}
             submitting={submitting}
+            layout="accordion"
             onSubmitAction={handleSubmit}
           />
         )}
