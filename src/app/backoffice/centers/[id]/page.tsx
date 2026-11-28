@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import type { Center, CenterRecord, Revision, Snapshot } from '@/backend/catalog/domain/types';
 import { BackofficeHeader, type BackofficeUser } from '@/components/backoffice/BackofficeHeader';
 import {
@@ -10,6 +11,10 @@ import {
   type CenterFormSubmitPayload,
 } from '@/components/backoffice/CenterEditorForm';
 import { CenterHistoryTimeline } from '@/components/backoffice/CenterHistoryTimeline';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 interface CenterDetailResponse {
   center: CenterRecord;
@@ -181,22 +186,24 @@ export default function CenterDetailPage() {
   }
 
   return (
-    <div className="min-h-screen bg-arrels-surface">
+    <div className="min-h-screen bg-muted">
       <BackofficeHeader user={user} activeNav="center-detail" />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <Link href="/backoffice" className="text-sm font-medium text-arrels-primary hover:underline">
-            ← Volver al panel principal
-          </Link>
-          {detail?.center.externalEditToken && (
-            <Link
-              href={`/actualizar/${detail.center.externalEditToken}`}
-              target="_blank"
-              className="text-xs font-medium text-arrels-primary hover:underline"
-            >
-              Abrir formulario externo pre-rellenado ↗
+          <Button variant="link" size="sm" asChild className="px-0">
+            <Link href="/backoffice">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Volver al panel principal
             </Link>
+          </Button>
+          {detail?.center.externalEditToken && (
+            <Button variant="link" size="sm" asChild>
+              <Link href={`/actualizar/${detail.center.externalEditToken}`} target="_blank">
+                Abrir formulario externo pre-rellenado
+                <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
           )}
         </div>
 
@@ -215,124 +222,105 @@ export default function CenterDetailPage() {
         )}
 
         {loading || !detail || !initialEditableCenter ? (
-          <div className="rounded-xl border border-arrels-line bg-white p-8 text-center text-sm text-arrels-muted">
-            Cargando ficha del centro...
-          </div>
+          <Card>
+            <CardContent className="p-8 text-center text-sm text-muted-foreground">
+              Cargando ficha del centro...
+            </CardContent>
+          </Card>
         ) : (
           <div className="space-y-6">
-            {/* CABECERA DE FICHA + ENLACE EXTERNO */}
-            <section className="rounded-xl border border-arrels-border bg-white p-5 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                        detail.center.status === 'active'
-                          ? 'bg-green-100 text-arrels-success-dark'
-                          : detail.center.status === 'inactive'
-                            ? 'bg-gray-200 text-gray-700'
-                            : 'bg-amber-100 text-arrels-warning'
-                      }`}
-                    >
-                      {detail.center.status}
-                    </span>
-                    <span className="text-xs text-arrels-muted">ID: {detail.center.id}</span>
-                    <span className="text-xs text-arrels-muted">
-                      · Última revisión:{' '}
-                      {detail.center.lastReviewedAt
-                        ? new Date(detail.center.lastReviewedAt).toLocaleString('es-ES')
-                        : 'Pendiente'}
-                    </span>
-                  </div>
-                  <h1 className="mt-2 font-editorial text-2xl font-bold text-arrels-ink">
-                    {initialEditableCenter.name}
-                  </h1>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {detail.center.published && (
-                    <button
-                      type="button"
-                      onClick={handleToggleStatus}
-                      className="rounded-lg border border-arrels-line px-3 py-1.5 text-xs font-semibold text-arrels-ink hover:bg-arrels-soft"
-                    >
-                      {detail.center.status === 'active' ? 'Desactivar centro' : 'Reactivar centro'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleCopyTokenLink}
-                    disabled={!detail.center.externalEditToken}
-                    className="rounded-lg border border-arrels-border bg-arrels-soft px-3 py-1.5 text-xs font-semibold text-arrels-primary hover:bg-arrels-tint/30 disabled:opacity-50"
-                  >
-                    {copied ? '✓ Enlace externo copiado' : 'Copiar enlace externo'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRotateToken}
-                    className="rounded-lg border border-arrels-line px-3 py-1.5 text-xs text-arrels-muted hover:bg-arrels-surface hover:text-arrels-ink"
-                  >
-                    Rotar token
-                  </button>
-                </div>
-              </div>
-
-              {detail.revisions.some((r) => r.status === 'pending_review') && (
-                <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                  Hay revisiones pendientes para este centro:{' '}
-                  {detail.revisions
-                    .filter((r) => r.status === 'pending_review')
-                    .map((r) => (
-                      <Link
-                        key={r.id}
-                        href={`/backoffice/reviews/${r.id}`}
-                        className="mr-3 font-semibold text-arrels-primary underline"
+            <Card>
+              <CardContent className="p-5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        variant={
+                          detail.center.status === 'active'
+                            ? 'success'
+                            : detail.center.status === 'inactive'
+                              ? 'outline'
+                              : 'secondary'
+                        }
                       >
-                        Revisar propuesta (Diff {r.diffScore} pts)
-                      </Link>
-                    ))}
+                        {detail.center.status}
+                      </Badge>
+                      <span className="text-xs text-muted-foreground">ID: {detail.center.id}</span>
+                      <span className="text-xs text-muted-foreground">
+                        · Última revisión:{' '}
+                        {detail.center.lastReviewedAt
+                          ? new Date(detail.center.lastReviewedAt).toLocaleString('es-ES')
+                          : 'Pendiente'}
+                      </span>
+                    </div>
+                    <h1 className="mt-2 font-editorial text-2xl font-bold text-foreground">
+                      {initialEditableCenter.name}
+                    </h1>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {detail.center.published && (
+                      <Button type="button" variant="outline" size="sm" onClick={handleToggleStatus}>
+                        {detail.center.status === 'active' ? 'Desactivar centro' : 'Reactivar centro'}
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleCopyTokenLink}
+                      disabled={!detail.center.externalEditToken}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {copied ? '✓ Enlace copiado' : 'Copiar enlace externo'}
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" onClick={handleRotateToken}>
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Rotar token
+                    </Button>
+                  </div>
                 </div>
-              )}
-            </section>
 
-            {/* TABS EDITOR VS HISTÓRICO */}
-            <div className="flex border-b border-arrels-line">
-              <button
-                type="button"
-                onClick={() => setTab('editor')}
-                className={`border-b-2 px-5 py-2.5 text-sm font-semibold ${
-                  tab === 'editor'
-                    ? 'border-arrels-primary text-arrels-primary'
-                    : 'border-transparent text-arrels-muted hover:text-arrels-ink'
-                }`}
-              >
-                Editor telefónico (Público / Interno)
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('history')}
-                className={`border-b-2 px-5 py-2.5 text-sm font-semibold ${
-                  tab === 'history'
-                    ? 'border-arrels-primary text-arrels-primary'
-                    : 'border-transparent text-arrels-muted hover:text-arrels-ink'
-                }`}
-              >
-                Histórico de versiones ({snapshots.length})
-              </button>
-            </div>
+                {detail.revisions.some((r) => r.status === 'pending_review') && (
+                  <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    Hay revisiones pendientes para este centro:{' '}
+                    {detail.revisions
+                      .filter((r) => r.status === 'pending_review')
+                      .map((r) => (
+                        <Link
+                          key={r.id}
+                          href={`/backoffice/reviews/${r.id}`}
+                          className="mr-3 font-semibold text-primary underline"
+                        >
+                          Revisar propuesta (Diff {r.diffScore} pts)
+                        </Link>
+                      ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
 
-            {tab === 'editor' ? (
-              <CenterEditorForm
-                key={detail.center.updatedAt}
-                mode="backoffice"
-                initialCenter={initialEditableCenter}
-                initialInternal={detail.center.internal}
-                submitting={submitting}
-                onSubmitAction={handleSubmit}
-              />
-            ) : (
-              <CenterHistoryTimeline snapshots={snapshots} />
-            )}
+            <Tabs value={tab} onValueChange={(v) => setTab(v as 'editor' | 'history')}>
+              <TabsList>
+                <TabsTrigger value="editor">Editor telefónico (Público / Interno)</TabsTrigger>
+                <TabsTrigger value="history">Histórico de versiones ({snapshots.length})</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="editor">
+                <CenterEditorForm
+                  key={detail.center.updatedAt}
+                  mode="backoffice"
+                  initialCenter={initialEditableCenter}
+                  initialInternal={detail.center.internal}
+                  submitting={submitting}
+                  onSubmitAction={handleSubmit}
+                />
+              </TabsContent>
+
+              <TabsContent value="history">
+                <CenterHistoryTimeline snapshots={snapshots} />
+              </TabsContent>
+            </Tabs>
           </div>
         )}
       </main>

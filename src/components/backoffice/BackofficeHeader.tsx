@@ -3,7 +3,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useState } from 'react';
+import { ExternalLink, LogOut } from 'lucide-react';
 import { ArrelsLogo } from '@/components/shared/ArrelsLogo';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
 
 export interface BackofficeUser {
   id: string;
@@ -17,7 +21,7 @@ interface BackofficeHeaderProps {
   activeNav?: 'dashboard' | 'new-center' | 'review' | 'center-detail';
 }
 
-export function BackofficeHeader({ user, activeNav }: BackofficeHeaderProps) {
+export function BackofficeHeader({ user }: BackofficeHeaderProps) {
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -31,67 +35,45 @@ export function BackofficeHeader({ user, activeNav }: BackofficeHeaderProps) {
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-arrels-border bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <Link href="/backoffice" className="flex items-center gap-3">
             <ArrelsLogo compact />
-            <span className="hidden rounded-full border border-arrels-border bg-arrels-soft px-2.5 py-0.5 text-xs font-semibold text-arrels-primary sm:inline-block">
+            <Badge variant="secondary" className="hidden sm:inline-flex">
               Backoffice · Guía de Calle
-            </span>
+            </Badge>
           </Link>
         </div>
 
         <nav className="flex flex-wrap items-center gap-2 sm:gap-3" aria-label="Navegación Backoffice">
-          <Link
-            href="/backoffice"
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-              activeNav === 'dashboard'
-                ? 'bg-arrels-primary text-white'
-                : 'text-arrels-ink hover:bg-arrels-soft'
-            }`}
-          >
-            Panel principal
-          </Link>
-          <Link
-            href="/backoffice/centers/new"
-            className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-              activeNav === 'new-center'
-                ? 'bg-arrels-primary text-white'
-                : 'border border-arrels-primary text-arrels-primary hover:bg-arrels-soft'
-            }`}
-          >
-            + Nuevo centro
-          </Link>
-          <Link
-            href="/actualizar/nuevo"
-            target="_blank"
-            className="rounded-md border border-arrels-border px-3 py-1.5 text-sm text-arrels-ink hover:bg-arrels-soft"
-          >
-            Enlace alta externa ↗
-          </Link>
-          <Link
-            href="/"
-            className="rounded-md px-3 py-1.5 text-sm text-arrels-muted hover:bg-arrels-surface hover:text-arrels-ink"
-          >
-            Guía pública ↗
-          </Link>
+          <Button variant="ghost" size="sm" asChild>
+            <Link href="/">
+              Guía pública
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </Button>
 
           {user && (
-            <div className="flex items-center gap-2 border-l border-arrels-line pl-3">
-              <div className="hidden text-right text-xs md:block">
-                <div className="font-semibold text-arrels-ink">{user.name}</div>
-                <div className="text-arrels-muted">{user.email}</div>
+            <>
+              <Separator orientation="vertical" className="hidden h-6 sm:block" />
+              <div className="flex items-center gap-2.5">
+                <div className="hidden text-right text-xs md:block">
+                  <div className="font-semibold text-foreground">{user.name}</div>
+                  <div className="text-muted-foreground">{user.email}</div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  {loggingOut ? 'Saliendo...' : 'Cerrar sesión'}
+                </Button>
               </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                disabled={loggingOut}
-                className="rounded-md border border-arrels-line bg-arrels-surface px-2.5 py-1.5 text-xs font-medium text-arrels-ink hover:bg-arrels-soft disabled:opacity-50"
-              >
-                {loggingOut ? 'Saliendo...' : 'Cerrar sesión'}
-              </button>
-            </div>
+            </>
           )}
         </nav>
       </div>

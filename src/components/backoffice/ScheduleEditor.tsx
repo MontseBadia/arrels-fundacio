@@ -1,7 +1,23 @@
 'use client';
 
 import React from 'react';
-import type { DayOfWeek, Schedule, ScheduleSlot } from '@/backend/shared/domain/value-objects/Schedule';
+import { Plus, X } from 'lucide-react';
+import type {
+  DayOfWeek,
+  Schedule,
+  ScheduleSlot,
+} from '@/backend/shared/domain/value-objects/Schedule';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 const DAYS: Array<{ id: DayOfWeek; label: string }> = [
   { id: 'mon', label: 'Lun' },
@@ -60,92 +76,96 @@ export function ScheduleEditor({
   }
 
   return (
-    <div className="rounded-lg border border-arrels-line bg-arrels-surface p-3">
+    <div className="rounded-xl border border-arrels-line bg-muted p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-arrels-ink">
+        <span className="text-xs font-semibold uppercase tracking-wide text-foreground">
           {label}
         </span>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-arrels-ink">
-          <input
-            type="checkbox"
+        <Label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+          <Checkbox
             checked={Boolean(value.is24h)}
-            onChange={(e) => onChange({ ...value, is24h: e.target.checked })}
-            className="h-4 w-4 rounded border-arrels-border text-arrels-primary focus:ring-arrels-primary"
+            onCheckedChange={(checked) => onChange({ ...value, is24h: Boolean(checked) })}
           />
           Abierto 24 horas
-        </label>
+        </Label>
       </div>
 
       {!value.is24h && (
         <>
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-arrels-muted">Atajos rápidos:</span>
-            <button
+            <span className="text-[11px] text-muted-foreground">Atajos rápidos:</span>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => applyWeekdayPreset('09:00', '14:00', false)}
-              className="rounded border border-arrels-border bg-white px-2 py-0.5 text-[11px] text-arrels-primary hover:bg-arrels-soft"
+              className="h-6 px-2 text-[11px] text-primary"
             >
               L–V 09:00–14:00
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={() => applyWeekdayPreset('09:00', '20:00', true)}
-              className="rounded border border-arrels-border bg-white px-2 py-0.5 text-[11px] text-arrels-primary hover:bg-arrels-soft"
+              className="h-6 px-2 text-[11px] text-primary"
             >
               L–D 09:00–20:00
-            </button>
-            <button
-              type="button"
-              onClick={addSlot}
-              className="rounded bg-arrels-primary px-2 py-0.5 text-[11px] font-medium text-white hover:bg-arrels-hover"
-            >
-              + Añadir franja
-            </button>
+            </Button>
+            <Button type="button" size="sm" onClick={addSlot} className="h-6 px-2 text-[11px]">
+              <Plus className="h-3 w-3" />
+              Añadir franja
+            </Button>
           </div>
 
           {slots.length === 0 ? (
-            <p className="mb-2 text-xs italic text-arrels-muted">
+            <p className="mb-2 text-xs italic text-muted-foreground">
               Sin franjas horarias definidas. Añade una franja o marca 24h.
             </p>
           ) : (
             <div className="mb-2 space-y-1.5">
               {slots.map((slot, idx) => (
                 <div key={`${slot.day}-${idx}`} className="flex flex-wrap items-center gap-2">
-                  <select
-                    aria-label="Día de la semana"
+                  <Select
                     value={slot.day}
-                    onChange={(e) => updateSlot(idx, { day: e.target.value as DayOfWeek })}
-                    className="rounded border border-arrels-line bg-white px-2 py-1 text-xs text-arrels-ink"
+                    onValueChange={(v) => updateSlot(idx, { day: v as DayOfWeek })}
                   >
-                    {DAYS.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
+                    <SelectTrigger aria-label="Día de la semana" className="h-8 w-24 px-2 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {DAYS.map((d) => (
+                        <SelectItem key={d.id} value={d.id}>
+                          {d.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input
                     type="time"
                     aria-label="Hora de apertura"
                     value={slot.open}
                     onChange={(e) => updateSlot(idx, { open: e.target.value })}
-                    className="rounded border border-arrels-line bg-white px-2 py-1 text-xs text-arrels-ink"
+                    className="h-8 w-auto px-2 text-xs"
                   />
-                  <span className="text-xs text-arrels-muted">a</span>
-                  <input
+                  <span className="text-xs text-muted-foreground">a</span>
+                  <Input
                     type="time"
                     aria-label="Hora de cierre"
                     value={slot.close}
                     onChange={(e) => updateSlot(idx, { close: e.target.value })}
-                    className="rounded border border-arrels-line bg-white px-2 py-1 text-xs text-arrels-ink"
+                    className="h-8 w-auto px-2 text-xs"
                   />
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => removeSlot(idx)}
-                    className="rounded px-1.5 py-0.5 text-xs text-arrels-primary hover:bg-arrels-soft"
+                    className="h-7 w-7 text-primary"
                     title="Eliminar franja"
                   >
-                    ✕
-                  </button>
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
                 </div>
               ))}
             </div>
@@ -154,39 +174,35 @@ export function ScheduleEditor({
       )}
 
       <div className="mt-2 space-y-2">
-        <div>
-          <label className="mb-0.5 block text-[11px] font-medium text-arrels-muted">
+        <div className="space-y-1">
+          <Label className="text-[11px] font-medium text-muted-foreground">
             Nota de excepciones / estacionalidad (ej. festivos, agosto)
-          </label>
-          <input
+          </Label>
+          <Input
             type="text"
             value={value.exceptionsNote ?? ''}
-            onChange={(e) =>
-              onChange({ ...value, exceptionsNote: e.target.value || undefined })
-            }
+            onChange={(e) => onChange({ ...value, exceptionsNote: e.target.value || undefined })}
             placeholder="Ej: Cerrado en agosto; festivos de 10:00 a 13:00"
-            className="w-full rounded border border-arrels-line bg-white px-2.5 py-1.5 text-xs text-arrels-ink"
+            className="h-8 text-xs"
           />
         </div>
 
         {value.rawScheduleText && (
-          <div className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
             <span className="font-semibold">Texto original importado:</span> {value.rawScheduleText}
           </div>
         )}
 
         {showInternalReviewFlag && (
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-arrels-warning">
-            <input
-              type="checkbox"
+          <Label className="inline-flex cursor-pointer items-center gap-2 text-xs text-arrels-warning">
+            <Checkbox
               checked={Boolean(value.needsScheduleReview)}
-              onChange={(e) =>
-                onChange({ ...value, needsScheduleReview: e.target.checked })
+              onCheckedChange={(checked) =>
+                onChange({ ...value, needsScheduleReview: Boolean(checked) })
               }
-              className="h-4 w-4 rounded border-arrels-border text-arrels-warning"
             />
             Marcar horario pendiente de revisión manual (needsScheduleReview)
-          </label>
+          </Label>
         )}
       </div>
     </div>

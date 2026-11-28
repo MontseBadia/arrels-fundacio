@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import {
   buildPdfApiUrl,
@@ -166,9 +167,9 @@ export function PdfDownloadModal({
             onValueChange={(value) => setMode(value as ModalPdfMode)}
             aria-label={t.pdfModalTitle}
           >
-            <label
+            <Label
               htmlFor="pdf-mode-full"
-              className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
+              className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors font-normal ${
                 mode === 'full'
                   ? 'border-primary bg-secondary'
                   : 'border-border bg-background hover:bg-muted'
@@ -178,11 +179,11 @@ export function PdfDownloadModal({
               <div>
                 <p className="text-sm font-bold text-arrels-ink">{t.pdfModeFull}</p>
               </div>
-            </label>
+            </Label>
 
-            <label
+            <Label
               htmlFor="pdf-mode-filtered"
-              className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
+              className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors font-normal ${
                 mode === 'filtered'
                   ? 'border-primary bg-secondary'
                   : 'border-border bg-background hover:bg-muted'
@@ -193,11 +194,11 @@ export function PdfDownloadModal({
                 <p className="text-sm font-bold text-arrels-ink">{t.pdfModeFiltered}</p>
                 <p className="text-xs text-arrels-dark mt-0.5">{extraCopy.filteredCountLabel}</p>
               </div>
-            </label>
+            </Label>
 
-            <label
+            <Label
               htmlFor="pdf-mode-selected"
-              className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors ${
+              className={`flex items-start gap-3 rounded-xl border p-3 cursor-pointer transition-colors font-normal ${
                 mode === 'selected'
                   ? 'border-primary bg-secondary'
                   : 'border-border bg-background hover:bg-muted'
@@ -208,7 +209,7 @@ export function PdfDownloadModal({
                 <p className="text-sm font-bold text-arrels-ink">{t.pdfModeSelected}</p>
                 <p className="text-xs text-arrels-dark mt-0.5">{extraCopy.selectedCountLabel}</p>
               </div>
-            </label>
+            </Label>
           </RadioGroup>
 
           {mode === 'selected' && (
@@ -220,9 +221,9 @@ export function PdfDownloadModal({
                   .map((c) => {
                     const checked = selectedSet.has(c.id);
                     return (
-                      <label
+                      <Label
                         key={c.id}
-                        className="flex items-center gap-2 rounded px-2 py-1 text-xs hover:bg-background cursor-pointer"
+                        className="flex items-center gap-2 rounded px-2 py-1 text-xs font-normal hover:bg-background cursor-pointer"
                       >
                         <Checkbox
                           checked={checked}
@@ -232,7 +233,7 @@ export function PdfDownloadModal({
                         <span className="text-muted-foreground shrink-0">
                           ({getDistrictName(c.district)})
                         </span>
-                      </label>
+                      </Label>
                     );
                   })}
               </div>

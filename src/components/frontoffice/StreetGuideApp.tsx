@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   centerSupportsPets,
@@ -330,31 +331,33 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <span className="text-xs font-bold text-arrels-ink">{t.districtsLabel}</span>
         {filters.districts.length > 0 && (
-          <button
+          <Button
             type="button"
+            variant="link"
+            size="sm"
             onClick={() => updateFilters((prev) => ({ ...prev, districts: [] }))}
-            className="text-xs font-bold text-primary underline hover:text-arrels-hover"
+            className="h-auto p-0 text-xs font-bold"
           >
             {extraCopy.clearDistricts}
-          </button>
+          </Button>
         )}
       </div>
       <div className="grid grid-cols-1 gap-1 max-h-64 overflow-y-auto arrels-thin-scroll">
         {BARCELONA_DISTRICTS.map((district) => {
           const active = filters.districts.includes(district.id);
           return (
-            <button
+            <Button
               key={district.id}
               type="button"
+              variant={active ? 'default' : 'ghost'}
+              size="sm"
               aria-pressed={active}
               onClick={() => toggleDistrict(district.id)}
-              className={`flex items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-bold transition-colors ${
-                active ? 'bg-primary text-primary-foreground' : 'text-arrels-ink hover:bg-secondary'
-              }`}
+              className="h-auto w-full justify-between px-2.5 py-2 text-left text-xs font-bold"
             >
               <span>{district.name}</span>
               {active && <CheckIcon className="h-3.5 w-3.5" />}
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -390,14 +393,15 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
             {filtered.socialServices.length > 0 ? (
               <div className="max-h-64 space-y-1.5 overflow-y-auto arrels-thin-scroll pr-1">
                 {filtered.socialServices.map((center) => (
-                  <button
+                  <Button
                     key={center.id}
                     type="button"
+                    variant="outline"
                     onClick={() => {
                       setSocialPopoverOpen(false);
                       setActiveCenter(center);
                     }}
-                    className="w-full rounded-xl border border-border bg-secondary/45 px-3 py-2 text-left text-xs hover:border-primary hover:bg-secondary transition-colors"
+                    className="h-auto w-full flex-col items-stretch rounded-xl border-border bg-secondary/45 px-3 py-2 text-left text-xs font-normal whitespace-normal hover:border-primary hover:bg-secondary"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <Badge className="rounded px-1.5 py-0.5 text-xs">
@@ -412,7 +416,7 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
                       {center.address}
                       {center.publicPhone ? ` · ${center.publicPhone}` : ''}
                     </p>
-                  </button>
+                  </Button>
                 ))}
               </div>
             ) : (
@@ -483,19 +487,17 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
               aria-label="Idioma"
             >
               {(['es', 'ca'] as Lang[]).map((code) => (
-                <button
+                <Button
                   key={code}
                   type="button"
+                  variant={lang === code ? 'default' : 'ghost'}
+                  size="sm"
                   onClick={() => updateFilters((prev) => ({ ...prev, lang: code }))}
                   aria-pressed={lang === code}
-                  className={`rounded-md px-2.5 py-1 text-xs font-bold uppercase transition-colors ${
-                    lang === code
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-foreground hover:bg-secondary'
-                  }`}
+                  className="h-7 rounded-md px-2.5 py-1 text-xs font-bold uppercase"
                 >
                   {code}
-                </button>
+                </Button>
               ))}
             </div>
 
@@ -532,12 +534,12 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
             <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 rounded-xl bg-white shadow-[0_8px_22px_rgba(29,29,27,0.18)] divide-y sm:divide-y-0 sm:divide-x divide-border/70">
               {/* Campo 1: Qué buscas */}
               <div className="relative flex flex-col justify-center px-3.5 py-1.5">
-                <label
+                <Label
                   htmlFor="frontoffice-search"
                   className="text-xs font-bold tracking-wide text-arrels-dark"
                 >
                   {extraCopy.whatLookingFor}
-                </label>
+                </Label>
                 <div className="flex items-center gap-2">
                   <SearchIcon className="h-4 w-4 shrink-0 text-primary" />
                   <Input
@@ -549,14 +551,16 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
                     className="h-7 border-0 bg-transparent px-0 py-0 text-sm shadow-none focus-visible:ring-0"
                   />
                   {filters.q && (
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => updateFilters((prev) => ({ ...prev, q: '' }))}
                       aria-label={t.clearFilters}
-                      className="rounded p-0.5 text-muted-foreground hover:text-primary"
+                      className="h-6 w-6 rounded p-0.5 text-muted-foreground hover:text-primary"
                     >
                       <XIcon className="h-3.5 w-3.5" />
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -569,31 +573,36 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
                 <Popover open={searchDistrictOpen} onOpenChange={setSearchDistrictOpen}>
                   <div className="flex items-center justify-between gap-2">
                     <PopoverTrigger asChild>
-                      <button
+                      <Button
                         type="button"
-                        className="flex-1 text-left text-sm font-bold text-arrels-ink truncate hover:text-primary"
+                        variant="ghost"
+                        className="h-7 flex-1 justify-start px-0 text-left text-sm font-bold text-arrels-ink truncate hover:bg-transparent hover:text-primary"
                       >
                         {districtDisplayValue}
-                      </button>
+                      </Button>
                     </PopoverTrigger>
                     {filters.districts.length > 0 && (
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => updateFilters((prev) => ({ ...prev, districts: [] }))}
                         aria-label={extraCopy.clearDistricts}
-                        className="rounded p-0.5 text-muted-foreground hover:text-primary"
+                        className="h-6 w-6 rounded p-0.5 text-muted-foreground hover:text-primary"
                       >
                         <XIcon className="h-3.5 w-3.5" />
-                      </button>
+                      </Button>
                     )}
                     <PopoverTrigger asChild>
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon"
                         aria-label={t.districtsLabel}
-                        className="rounded p-1 text-primary hover:bg-secondary"
+                        className="h-7 w-7 rounded p-1 text-primary hover:bg-secondary"
                       >
                         <MapPinIcon className="h-4 w-4" />
-                      </button>
+                      </Button>
                     </PopoverTrigger>
                   </div>
                   <PopoverContent align="end" aria-label={t.districtsLabel}>
@@ -618,35 +627,39 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
         {/* Pestañas horizontales por categoría */}
         <nav aria-label={t.servicesLabel} className="border-b border-border/80 bg-background">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 flex items-center gap-1 overflow-x-auto arrels-thin-scroll">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => selectSingleCategory('all')}
               aria-pressed={filters.services.length === 0}
-              className={`shrink-0 border-b-2 px-2.5 py-2.5 text-xs font-bold whitespace-nowrap transition-colors ${
+              className={`h-auto shrink-0 rounded-none border-b-2 px-2.5 py-2.5 text-xs font-bold whitespace-nowrap hover:bg-transparent ${
                 filters.services.length === 0
                   ? 'border-primary text-primary'
                   : 'border-transparent text-arrels-dark hover:text-arrels-ink'
               }`}
             >
               {extraCopy.allTab}
-            </button>
+            </Button>
 
             {SERVICE_CATEGORIES.map((cat) => {
               const active = filters.services.includes(cat);
               return (
-                <button
+                <Button
                   key={cat}
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() => selectSingleCategory(cat)}
                   aria-pressed={active}
-                  className={`shrink-0 border-b-2 px-2.5 py-2.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                  className={`h-auto shrink-0 rounded-none border-b-2 px-2.5 py-2.5 text-xs font-bold whitespace-nowrap hover:bg-transparent ${
                     active
                       ? 'border-primary text-primary'
                       : 'border-transparent text-arrels-dark hover:text-arrels-ink'
                   }`}
                 >
                   {CATEGORY_LABELS[lang][cat]}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -766,32 +779,28 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
               role="group"
               aria-label="Vista"
             >
-              <button
+              <Button
                 type="button"
+                variant={filters.view === 'map' ? 'default' : 'ghost'}
+                size="sm"
                 aria-pressed={filters.view === 'map'}
                 onClick={() => updateFilters((prev) => ({ ...prev, view: 'map' }))}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                  filters.view === 'map'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-foreground hover:bg-secondary'
-                }`}
+                className="h-8 rounded-lg px-3 py-1.5 text-xs font-bold"
               >
                 <MapIcon className="h-3.5 w-3.5" />
                 <span>{t.mapView}</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant={filters.view === 'list' ? 'default' : 'ghost'}
+                size="sm"
                 aria-pressed={filters.view === 'list'}
                 onClick={() => updateFilters((prev) => ({ ...prev, view: 'list' }))}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                  filters.view === 'list'
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-foreground hover:bg-secondary'
-                }`}
+                className="h-8 rounded-lg px-3 py-1.5 text-xs font-bold"
               >
                 <ListIcon className="h-3.5 w-3.5" />
                 <span>{t.listView}</span>
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -956,13 +965,13 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
                     </div>
 
                     <CardFooter className="flex-wrap justify-between gap-2 border-t border-border/60 bg-[#FAF3F0]/40 px-4 py-2.5">
-                      <label className="inline-flex items-center gap-2 text-xs font-bold text-arrels-dark cursor-pointer">
+                      <Label className="inline-flex items-center gap-2 text-xs font-bold text-arrels-dark cursor-pointer">
                         <Checkbox
                           checked={isPdfSelected}
                           onCheckedChange={() => toggleSelectedForPdf(center.id)}
                         />
                         <span>{t.selectForPdf}</span>
-                      </label>
+                      </Label>
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         {center.publicPhone ? (

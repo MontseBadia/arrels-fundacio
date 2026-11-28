@@ -3,9 +3,12 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, ExternalLink } from 'lucide-react';
 import type { Center, Revision } from '@/backend/catalog/domain/types';
 import { BackofficeHeader, type BackofficeUser } from '@/components/backoffice/BackofficeHeader';
 import { RevisionDiffView } from '@/components/backoffice/RevisionDiffView';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
 
 interface RevisionDetailResponse {
   revision: Revision;
@@ -120,24 +123,24 @@ export default function ReviewDetailPage() {
   }
 
   return (
-    <div className="min-h-screen bg-arrels-surface">
+    <div className="min-h-screen bg-muted">
       <BackofficeHeader user={user} activeNav="review" />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <div className="mb-4 flex items-center justify-between">
-          <Link
-            href="/backoffice"
-            className="text-sm font-medium text-arrels-primary hover:underline"
-          >
-            ← Volver a la bandeja de pendientes
-          </Link>
-          {data?.revision.centerId && (
-            <Link
-              href={`/backoffice/centers/${data.revision.centerId}`}
-              className="text-sm font-medium text-arrels-ink hover:underline"
-            >
-              Abrir ficha completa del centro ↗
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <Button variant="link" size="sm" asChild className="px-0">
+            <Link href="/backoffice">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Volver a la bandeja de pendientes
             </Link>
+          </Button>
+          {data?.revision.centerId && (
+            <Button variant="link" size="sm" asChild>
+              <Link href={`/backoffice/centers/${data.revision.centerId}`}>
+                Abrir ficha completa del centro
+                <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
           )}
         </div>
 
@@ -156,9 +159,11 @@ export default function ReviewDetailPage() {
         )}
 
         {loading ? (
-          <div className="rounded-xl border border-arrels-line bg-white p-8 text-center text-sm text-arrels-muted">
-            Cargando comparativa de revisión...
-          </div>
+          <Card>
+            <CardContent className="p-8 text-center text-sm text-muted-foreground">
+              Cargando comparativa de revisión...
+            </CardContent>
+          </Card>
         ) : data ? (
           <RevisionDiffView
             revision={data.revision}
