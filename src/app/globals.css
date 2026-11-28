@@ -39,6 +39,15 @@
     --input: 210 14% 83%;
     --ring: 60 4% 11%;
     --radius: 0.625rem;
+    /* Sidebar del backoffice: tinta Arrels sobre fondo neutro, activo en terracota suave */
+    --sidebar-background: 210 17% 98%;
+    --sidebar-foreground: 60 4% 11%;
+    --sidebar-primary: 13 96% 27%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 18 56% 96%;
+    --sidebar-accent-foreground: 13 96% 27%;
+    --sidebar-border: 210 14% 89%;
+    --sidebar-ring: 13 96% 27%;
   }
 
   * {

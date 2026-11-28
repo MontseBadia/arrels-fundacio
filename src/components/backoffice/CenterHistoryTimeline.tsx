@@ -1,15 +1,11 @@
 'use client';
 
 import React from 'react';
-import type { RevisionSource, Snapshot } from '@/backend/catalog/domain/types';
+import { History } from 'lucide-react';
+import type { Snapshot } from '@/backend/catalog/domain/types';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
-
-const SOURCE_LABELS: Record<RevisionSource, string> = {
-  internal: 'Edición interna Arrels',
-  external_form: 'Formulario entidad externa',
-  excel_import: 'Importación Excel inicial',
-};
+import { CENTER_STATUS_LABELS, formatDateTime, SOURCE_LABELS } from '@/lib/backoffice/labels';
 
 interface CenterHistoryTimelineProps {
   snapshots: Snapshot[];
@@ -18,56 +14,62 @@ interface CenterHistoryTimelineProps {
 export function CenterHistoryTimeline({ snapshots }: CenterHistoryTimelineProps) {
   if (snapshots.length === 0) {
     return (
-      <Card className="border-dashed bg-muted">
-        <CardContent className="p-6 text-center text-sm text-muted-foreground">
-          Este centro aún no tiene snapshots publicados en su histórico.
+      <Card>
+        <CardContent className="flex flex-col items-center gap-2 py-14 text-center">
+          <History className="h-6 w-6 text-muted-foreground" />
+          <p className="text-sm font-semibold text-foreground">Sin versiones publicadas</p>
+          <p className="text-xs text-muted-foreground">
+            Cada vez que publiques la ficha se guardará aquí una copia con quién y cuándo lo hizo.
+          </p>
         </CardContent>
       </Card>
     );
   }
 
   return (
-    <div className="space-y-3">
-      {snapshots.map((snap) => (
-        <Card key={snap.id}>
-          <CardContent className="p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+    <Card>
+      <CardContent className="p-5">
+        <ol className="relative space-y-6 border-l border-border pl-6">
+          {snapshots.map((snap, i) => (
+            <li key={snap.id} className="relative">
+              <span
+                aria-hidden="true"
+                className={`absolute -left-[31px] top-1 h-3 w-3 rounded-full border-2 border-background ${
+                  i === 0 ? 'bg-primary' : 'bg-border'
+                }`}
+              />
               <div className="flex flex-wrap items-center gap-2">
-                <Badge>v{snap.versionNumber}</Badge>
-                <span className="text-sm font-semibold text-foreground">
-                  {snap.published.name}
+                <Badge variant={i === 0 ? 'default' : 'secondary'}>Versión {snap.versionNumber}</Badge>
+                {i === 0 && <span className="text-xs font-semibold text-primary">Actual</span>}
+                <span className="text-xs text-muted-foreground">
+                  <time dateTime={snap.publishedAt}>{formatDateTime(snap.publishedAt)}</time> ·{' '}
+                  <strong className="font-semibold text-foreground">{snap.publishedBy}</strong> ·{' '}
+                  {SOURCE_LABELS[snap.source]}
                 </span>
-                <Badge variant="secondary">{SOURCE_LABELS[snap.source]}</Badge>
               </div>
-              <div className="text-xs text-muted-foreground">
-                Publicado el{' '}
-                <time dateTime={snap.publishedAt}>
-                  {new Date(snap.publishedAt).toLocaleString('es-ES')}
-                </time>{' '}
-                por <strong className="text-foreground">{snap.publishedBy}</strong>
-              </div>
-            </div>
-
-            <div className="mt-2 text-xs text-muted-foreground">
-              {snap.published.address} · Estado:{' '}
-              <strong className="text-foreground">{snap.published.status}</strong> ·{' '}
-              {snap.published.services.length} servicios
-            </div>
-
-            {snap.diffSummary.length > 0 && (
-              <ul className="mt-2.5 flex flex-wrap gap-1.5">
-                {snap.diffSummary.map((d, i) => (
-                  <li key={`${d.path}-${i}`}>
-                    <Badge variant="outline" className="rounded-md font-normal">
-                      {d.label} (+{d.weight})
-                    </Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      ))}
-    </div>
+              <p className="mt-1.5 text-sm text-foreground">
+                {snap.published.name}
+                <span className="text-muted-foreground">
+                  {' '}
+                  · {CENTER_STATUS_LABELS[snap.published.status]} · {snap.published.services.length}{' '}
+                  {snap.published.services.length === 1 ? 'servicio' : 'servicios'}
+                </span>
+              </p>
+              {snap.diffSummary.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5">
+                  {snap.diffSummary.map((d, j) => (
+                    <li key={`${d.path}-${j}`}>
+                      <Badge variant="outline" className="font-normal">
+                        {d.label}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ol>
+      </CardContent>
+    </Card>
   );
 }

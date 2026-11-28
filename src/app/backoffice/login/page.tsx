@@ -3,13 +3,15 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import React, { useState } from 'react';
-import { ArrowLeft, Lock } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Info, Loader2, LogIn } from 'lucide-react';
 import { ArrelsLogo } from '@/components/shared/ArrelsLogo';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -35,7 +37,7 @@ export default function BackofficeLoginPage() {
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(data.error || 'Credenciales inválidas');
+        setError(data.error || 'El correo o la contraseña no son correctos');
         return;
       }
       router.push('/backoffice');
@@ -47,27 +49,25 @@ export default function BackofficeLoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-secondary px-4 py-10">
-      <Card className="w-full max-w-md shadow-md">
-        <CardHeader className="items-center text-center">
-          <ArrelsLogo />
-          <CardTitle className="pt-3 text-2xl">Acceso Backoffice</CardTitle>
-          <CardDescription>
-            Gestión interna de la Guía de Calle · Arrels Fundació
-          </CardDescription>
+    <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-muted px-4 py-10">
+      <ArrelsLogo />
+
+      <Card className="w-full max-w-sm">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl">Backoffice</CardTitle>
+          <CardDescription>Gestión de la Guía de Calle para el equipo de Arrels</CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-4">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-medium text-red-800"
-            >
-              {error}
-            </div>
-          )}
+        <form onSubmit={handleSubmit} noValidate={false}>
+          <CardContent className="space-y-4">
+            {error && (
+              <Alert variant="destructive">
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>No has podido entrar</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="email">Correo electrónico</Label>
               <Input
@@ -75,6 +75,7 @@ export default function BackofficeLoginPage() {
                 type="email"
                 required
                 autoComplete="email"
+                autoFocus
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="nombre@arrelsfundacio.org"
@@ -90,33 +91,33 @@ export default function BackofficeLoginPage() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
               />
             </div>
 
             <Button type="submit" disabled={loading} size="lg" className="w-full">
-              <Lock className="h-4 w-4" />
-              {loading ? 'Iniciando sesión...' : 'Entrar al Backoffice'}
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
+              {loading ? 'Entrando…' : 'Entrar'}
             </Button>
-          </form>
+          </CardContent>
+        </form>
 
-          <div className="rounded-lg border border-border bg-secondary px-3.5 py-2.5 text-xs text-foreground">
-            <div className="font-semibold text-primary">Credenciales demo (MVP):</div>
-            <div className="mt-0.5 font-mono text-[11px]">
+        <CardFooter>
+          <Alert variant="info">
+            <Info className="h-4 w-4" />
+            <AlertTitle>Acceso de demostración</AlertTitle>
+            <AlertDescription className="font-mono text-xs">
               admin@arrelsfundacio.org / arrels2026
-            </div>
-          </div>
-
-          <div className="pt-1 text-center">
-            <Button variant="link" size="sm" asChild>
-              <Link href="/">
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Volver a la guía pública
-              </Link>
-            </Button>
-          </div>
-        </CardContent>
+            </AlertDescription>
+          </Alert>
+        </CardFooter>
       </Card>
+
+      <Button variant="link" size="sm" asChild>
+        <Link href="/">
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Volver a la guía pública
+        </Link>
+      </Button>
     </main>
   );
 }
