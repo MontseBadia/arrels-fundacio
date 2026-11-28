@@ -6,7 +6,7 @@
  * src/lib/frontoffice/map-config.ts (TILE_HOST, TILE_CACHE_NAME). Mantenerlas sincronizadas.
  */
 
-const APP_CACHE = 'arrels-guide-v5';
+const APP_CACHE = 'arrels-guide-v6';
 // = TILE_CACHE_NAME en map-config.ts. NO cambiar sin cambiarlo allí: se conserva entre versiones.
 const TILE_CACHE = 'arrels-map-tiles-v3';
 // = TILE_HOST en map-config.ts
@@ -37,6 +37,8 @@ const PRECACHE = [
   '/manifest.webmanifest',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
+  '/brand/arrels-logo.png',
+  '/brand/arrels-symbol.png',
   ...GUIDE_ICONS,
 ];
 
@@ -280,6 +282,7 @@ self.addEventListener('fetch', (event) => {
   if (
     path.startsWith('/_next/static/') ||
     path.startsWith('/icons/') ||
+    path.startsWith('/brand/') ||
     path === '/manifest.webmanifest'
   ) {
     event.respondWith(

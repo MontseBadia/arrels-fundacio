@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   description:
     'Recursos de acceso directo para personas en situación de calle en Barcelona. #nadiedurmiendoenlacalle',
   manifest: '/manifest.webmanifest',
+  icons: { icon: '/icons/icon-192.svg' },
 };
 
 export const viewport: Viewport = {
