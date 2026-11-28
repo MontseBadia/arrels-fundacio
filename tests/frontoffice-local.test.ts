@@ -131,7 +131,6 @@ describe('T5 · Frontoffice PWA local-first: URL filters, filtro local y offline
       pets: true,
       openNow: true,
       view: 'list',
-      selected: ['ctr-raval-duchas', 'ctr-eixample-menjador'],
     };
 
     const serialized = serializeFiltersToSearchParams(fullState);
@@ -142,7 +141,6 @@ describe('T5 · Frontoffice PWA local-first: URL filters, filtro local y offline
     expect(serialized.get('pets')).toBe('1');
     expect(serialized.get('openNow')).toBe('1');
     expect(serialized.get('view')).toBe('list');
-    expect(serialized.get('selected')).toBe('ctr-raval-duchas,ctr-eixample-menjador');
 
     const reparsed = parseFiltersFromSearchParams(serialized.toString());
     expect(reparsed).toEqual(fullState);
@@ -151,6 +149,8 @@ describe('T5 · Frontoffice PWA local-first: URL filters, filtro local y offline
     // Estado por defecto produce URL limpia y valores por defecto
     expect(serializeFiltersToSearchParams(DEFAULT_FILTER_STATE).toString()).toBe('');
     expect(parseFiltersFromSearchParams('')).toEqual(DEFAULT_FILTER_STATE);
+    // Enlaces antiguos con selección manual para el PDF se ignoran
+    expect(parseFiltersFromSearchParams('selected=ctr-raval-duchas')).toEqual(DEFAULT_FILTER_STATE);
     expect(hasActiveFilters(DEFAULT_FILTER_STATE)).toBe(false);
 
     // Inglés: lang=en se respeta y hace round-trip; valores desconocidos → 'es'
@@ -175,9 +175,6 @@ describe('T5 · Frontoffice PWA local-first: URL filters, filtro local y offline
     // URLs de embed y API PDF
     expect(buildFilteredUrl('/embed', fullState)).toContain('/embed?');
     expect(buildPdfApiUrl('full', fullState)).toBe('/api/public/pdf?mode=full&lang=ca');
-    expect(buildPdfApiUrl('selected', fullState)).toContain(
-      'ids=ctr-raval-duchas%2Cctr-eixample-menjador'
-    );
     expect(buildPdfApiUrl('filtered', fullState)).toContain('districts=ciutat-vella%2Ceixample');
   });
 

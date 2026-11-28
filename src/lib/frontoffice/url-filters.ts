@@ -19,7 +19,6 @@ export interface FrontofficeFilterState {
   pets: boolean;
   openNow: boolean;
   view: FrontofficeView;
-  selected: string[];
 }
 
 export const DEFAULT_FILTER_STATE: FrontofficeFilterState = {
@@ -31,7 +30,6 @@ export const DEFAULT_FILTER_STATE: FrontofficeFilterState = {
   pets: false,
   openNow: false,
   view: 'map',
-  selected: [],
 };
 
 const VALID_DISTRICT_SET = new Set<BarcelonaDistrictId>(BARCELONA_DISTRICTS.map((d) => d.id));
@@ -82,8 +80,6 @@ export function parseFiltersFromSearchParams(
     VALID_SERVICE_SET.has(s as ServiceCategory)
   );
 
-  const selected = parseCsvList(params, 'selected');
-
   return {
     lang,
     q: params.get('q') ?? '',
@@ -93,7 +89,6 @@ export function parseFiltersFromSearchParams(
     pets: parseBoolParam(params.get('pets')),
     openNow: parseBoolParam(params.get('openNow')),
     view,
-    selected,
   };
 }
 
@@ -126,20 +121,18 @@ export function serializeFiltersToSearchParams(
   if (state.view !== 'map') {
     params.set('view', state.view);
   }
-  if (state.selected.length > 0) {
-    params.set('selected', Array.from(new Set(state.selected)).join(','));
-  }
 
   return params;
 }
 
 export function buildFilteredUrl(pathname: string, state: FrontofficeFilterState): string {
-  const qs = serializeFiltersToSearchParams(state).toString();
+  // Las comas son válidas en la query: `services=higiene,dormir` queda legible al compartir el enlace.
+  const qs = serializeFiltersToSearchParams(state).toString().replace(/%2C/gi, ',');
   return qs ? `${pathname}?${qs}` : pathname;
 }
 
 export function buildPdfApiUrl(
-  mode: 'full' | 'filtered' | 'selected',
+  mode: 'full' | 'filtered',
   state: FrontofficeFilterState
 ): string {
   const params = new URLSearchParams();
@@ -157,10 +150,6 @@ export function buildPdfApiUrl(
     if (state.pets) params.set('pets', '1');
     if (state.openNow) params.set('openNow', '1');
     if (state.q.trim()) params.set('q', state.q.trim());
-  } else if (mode === 'selected') {
-    if (state.selected.length > 0) {
-      params.set('ids', state.selected.join(','));
-    }
   }
 
   return `/api/public/pdf?${params.toString()}`;
@@ -174,5 +163,63 @@ export function hasActiveFilters(state: FrontofficeFilterState): boolean {
       state.women ||
       state.pets ||
       state.openNow
+  );
+}
+
+/** Filtros de elección entre valores (multiselección: OR dentro del filtro, AND entre filtros). */
+export type MultiValueFilterKey = 'districts' | 'services';
+/** Filtros sí/no, combinables entre sí. */
+export type BooleanFilterKey = 'women' | 'pets' | 'openNow';
+export type ClearableFilterKey = MultiValueFilterKey | BooleanFilterKey | 'q';
+
+/** Añade o quita un valor de una lista sin duplicados, conservando el orden. */
+export function toggleListValue<T>(list: readonly T[], value: T): T[] {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+}
+
+export function toggleFilterValue<K extends MultiValueFilterKey>(
+  state: FrontofficeFilterState,
+  key: K,
+  value: FrontofficeFilterState[K][number]
+): FrontofficeFilterState {
+  return {
+    ...state,
+    [key]: toggleListValue(state[key] as FrontofficeFilterState[K][number][], value),
+  };
+}
+
+export function clearFilter(
+  state: FrontofficeFilterState,
+  key: ClearableFilterKey
+): FrontofficeFilterState {
+  switch (key) {
+    case 'districts':
+    case 'services':
+      return { ...state, [key]: [] };
+    case 'q':
+      return { ...state, q: '' };
+    default:
+      return { ...state, [key]: false };
+  }
+}
+
+/** Limpia todos los filtros conservando idioma y vista. */
+export function clearAllFilters(state: FrontofficeFilterState): FrontofficeFilterState {
+  return {
+    ...DEFAULT_FILTER_STATE,
+    lang: state.lang,
+    view: state.view,
+  };
+}
+
+/** Número de valores de filtro activos (cada distrito/tema cuenta uno). */
+export function countActiveFilters(state: FrontofficeFilterState): number {
+  return (
+    (state.q.trim() ? 1 : 0) +
+    state.districts.length +
+    state.services.length +
+    (state.women ? 1 : 0) +
+    (state.pets ? 1 : 0) +
+    (state.openNow ? 1 : 0)
   );
 }

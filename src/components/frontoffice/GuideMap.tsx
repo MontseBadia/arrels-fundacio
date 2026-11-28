@@ -22,7 +22,8 @@ export interface GuideMapProps {
   centers: PublicCenter[];
   socialServices: PublicCenter[];
   activeCenterId: string | null;
-  activeCategory: ServiceCategory | null;
+  /** Temas activos en el filtro: el marcador muestra el primero que ofrezca el centro. */
+  activeCategories: readonly ServiceCategory[];
   userLocation: { lat: number; lng: number } | null;
   lang: Lang;
   onSelectCenter: (center: PublicCenter) => void;
@@ -80,10 +81,9 @@ function hasCoords(c: PublicCenter): c is PublicCenter & { latitude: number; lon
   return typeof c.latitude === 'number' && typeof c.longitude === 'number';
 }
 
-function markerKind(center: PublicCenter, activeCategory: ServiceCategory | null): GuideIconKind {
-  if (activeCategory && center.services.some((s) => s.category === activeCategory)) {
-    return activeCategory;
-  }
+function markerKind(center: PublicCenter, activeCategories: readonly ServiceCategory[]): GuideIconKind {
+  const match = activeCategories.find((cat) => center.services.some((s) => s.category === cat));
+  if (match) return match;
   return center.services[0]?.category ?? 'otros';
 }
 
@@ -114,7 +114,7 @@ export function GuideMap({
   centers,
   socialServices,
   activeCenterId,
-  activeCategory,
+  activeCategories,
   userLocation,
   lang,
   onSelectCenter,
@@ -283,9 +283,9 @@ export function GuideMap({
       registry.set(center.id, { marker, center, baseZ });
     };
 
-    for (const center of centers) add(center, markerKind(center, activeCategory), false);
+    for (const center of centers) add(center, markerKind(center, activeCategories), false);
     for (const center of socialServices) add(center, 'social', true);
-  }, [ready, centers, socialServices, activeCategory]);
+  }, [ready, centers, socialServices, activeCategories]);
 
   // 3. Encuadre: al inicio y cuando cambia la lista filtrada (identidad de `centers`)
   useEffect(() => {

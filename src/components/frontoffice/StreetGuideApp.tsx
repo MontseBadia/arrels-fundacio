@@ -52,6 +52,7 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { Toggle } from '@/components/ui/toggle';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   centerSupportsPets,
   centerSupportsWomen,
@@ -69,8 +70,11 @@ import { loadCatalogOffline, syncPublicCatalog } from '@/lib/frontoffice/offline
 import { describeOpeningStatus, getOpeningStatus } from '@/lib/frontoffice/opening-status';
 import {
   buildFilteredUrl,
-  DEFAULT_FILTER_STATE,
+  clearAllFilters as resetFilters,
+  clearFilter,
+  countActiveFilters,
   hasActiveFilters,
+  toggleFilterValue,
   parseFiltersFromSearchParams,
   type FrontofficeFilterState,
 } from '@/lib/frontoffice/url-filters';
@@ -137,9 +141,9 @@ function formatDate(iso: string | null, lang: Lang): string {
   }).format(d);
 }
 
-function primaryCategory(center: PublicCenter, active: ServiceCategory | null): ServiceCategory {
-  if (active && center.services.some((s) => s.category === active)) return active;
-  return center.services[0]?.category ?? 'otros';
+function primaryCategory(center: PublicCenter, active: readonly ServiceCategory[]): ServiceCategory {
+  const match = active.find((cat) => center.services.some((s) => s.category === cat));
+  return match ?? center.services[0]?.category ?? 'otros';
 }
 
 function shouldAutoSaveMap(): boolean {
@@ -156,15 +160,14 @@ interface ResultRowProps {
   open: boolean | null;
   distance: number | null;
   active: boolean;
-  inPdf: boolean;
-  activeCategory: ServiceCategory | null;
+  activeCategories: readonly ServiceCategory[];
   lang: Lang;
   g: GuideCopy;
   now: Date;
   onSelect: (c: PublicCenter) => void;
 }
 
-function ResultRow({ center, open, distance, active, inPdf, activeCategory, lang, g, now, onSelect }: ResultRowProps) {
+function ResultRow({ center, open, distance, active, activeCategories, lang, g, now, onSelect }: ResultRowProps) {
   const status = describeOpeningStatus(
     getOpeningStatus(
       center.services.map((s) => s.schedule),
@@ -177,7 +180,6 @@ function ResultRow({ center, open, distance, active, inPdf, activeCategory, lang
     ...cats.map((c) => CATEGORY_LABELS[lang][c]),
     centerSupportsWomen(center) ? g.women : null,
     centerSupportsPets(center) ? g.pets : null,
-    inPdf ? g.inYourPdf : null,
   ].filter(Boolean);
 
   return (
@@ -189,7 +191,7 @@ function ResultRow({ center, open, distance, active, inPdf, activeCategory, lang
         active && 'bg-secondary'
       )}
     >
-      <GuideIcon kind={primaryCategory(center, activeCategory)} size={30} className="mt-0.5" />
+      <GuideIcon kind={primaryCategory(center, activeCategories)} size={30} className="mt-0.5" />
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-semibold leading-snug text-foreground">{center.name}</span>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px]">
@@ -243,7 +245,7 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
 
   const lang = filters.lang;
   const g: GuideCopy = GUIDE_TEXT[lang] ?? GUIDE_TEXT.es;
-  const activeCategory = filters.services.length === 1 ? filters.services[0] : null;
+  const activeCategories = filters.services;
 
   const updateFilters = useCallback(
     (updater: (prev: FrontofficeFilterState) => FrontofficeFilterState) => setFilters(updater),
@@ -390,35 +392,20 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
     };
   }, [isOnline]);
 
-  const selectCategory = useCallback(
-    (cat: ServiceCategory | null) => {
+  /** Temas: multiselección (un lugar aparece si ofrece cualquiera de los temas marcados). */
+  const setCategories = useCallback(
+    (values: string[]) => {
+      const valid = new Set<string>(SERVICE_CATEGORIES);
       updateFilters((prev) => ({
         ...prev,
-        services: cat && !(prev.services.length === 1 && prev.services[0] === cat) ? [cat] : [],
-      }));
-    },
-    [updateFilters]
-  );
-
-  const toggleSelectedForPdf = useCallback(
-    (centerId: string) => {
-      updateFilters((prev) => ({
-        ...prev,
-        selected: prev.selected.includes(centerId)
-          ? prev.selected.filter((id) => id !== centerId)
-          : [...prev.selected, centerId],
+        services: values.filter((v): v is ServiceCategory => valid.has(v)),
       }));
     },
     [updateFilters]
   );
 
   const clearAllFilters = useCallback(() => {
-    updateFilters((prev) => ({
-      ...DEFAULT_FILTER_STATE,
-      lang: prev.lang,
-      view: prev.view,
-      selected: prev.selected,
-    }));
+    updateFilters(resetFilters);
     setUserLocation(null);
     setGeoState('idle');
   }, [updateFilters]);
@@ -479,8 +466,8 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
 
   const distanceById = useMemo(() => new Map(results.map((r) => [r.center.id, r.distance])), [results]);
   const sortedCenters = useMemo(() => results.map((r) => r.center), [results]);
-  const selectedSet = useMemo(() => new Set(filters.selected), [filters.selected]);
   const filtersActive = hasActiveFilters(filters) || Boolean(userLocation);
+  const activeFilterCount = countActiveFilters(filters) + (userLocation ? 1 : 0);
   const listOpen = filters.view === 'list';
   const listOpenMobile = !isDesktop && listOpen;
   const listOpenDesktop = isDesktop && listOpen;
@@ -540,24 +527,58 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
     </Toggle>
   );
 
-  const categoryToggles = SERVICE_CATEGORIES.map((cat) => {
-    const on = filters.services.includes(cat);
-    return (
-      <Toggle
-        key={cat}
-        pressed={on}
-        onPressedChange={() => selectCategory(cat)}
-        className={chipClass}
+  /** Temas como grupo de selección múltiple (shadcn ToggleGroup). Cada chip activo lleva una ✕. */
+  const categoryToggles = (
+    <>
+      {filters.services.length > 0 && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => updateFilters((prev) => clearFilter(prev, 'services'))}
+          className="h-9 shrink-0 gap-1 border-primary bg-background px-2.5 text-[13px] font-semibold text-primary shadow-sm hover:bg-secondary hover:text-primary"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          {g.clearTopics}
+          <span className="tabular-nums">({filters.services.length})</span>
+        </Button>
+      )}
+      <ToggleGroup
+        type="multiple"
+        value={filters.services}
+        onValueChange={setCategories}
+        aria-label={g.topicsLabel}
+        className={cn('justify-start gap-1.5', isDesktop ? 'min-w-0 flex-1 flex-wrap' : 'shrink-0 flex-nowrap')}
       >
-        <GuideIcon kind={cat} size={20} tone={on ? 'white' : 'brand'} />
-        <span>{CATEGORY_LABELS[lang][cat]}</span>
-        {on && <X className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />}
-      </Toggle>
-    );
-  });
+        {SERVICE_CATEGORIES.map((cat) => {
+          const on = filters.services.includes(cat);
+          return (
+            <ToggleGroupItem key={cat} value={cat} className={chipClass}>
+              <GuideIcon kind={cat} size={20} tone={on ? 'white' : 'brand'} />
+              <span>{CATEGORY_LABELS[lang][cat]}</span>
+              {on && <X className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />}
+            </ToggleGroupItem>
+          );
+        })}
+      </ToggleGroup>
+    </>
+  );
+
+  /** Quitar todos los filtros: al final en escritorio, al principio en móvil (fila con scroll horizontal). */
+  const clearAllChip = filtersActive ? (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={clearAllFilters}
+      className="h-9 shrink-0 gap-1 bg-background/90 px-2.5 text-[13px] font-semibold text-primary shadow-sm hover:bg-secondary hover:text-primary"
+    >
+      <X className="h-3.5 w-3.5" aria-hidden="true" />
+      {g.clearAll(activeFilterCount)}
+    </Button>
+  ) : null;
 
   const quickToggles = (
     <>
+      {!isDesktop && clearAllChip}
       {openNowToggle}
       <Toggle
         pressed={filters.women}
@@ -575,16 +596,12 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
         <GuideIcon kind="pets" size={20} tone={filters.pets ? 'white' : 'brand'} />
         {g.pets}
       </Toggle>
+      {isDesktop && clearAllChip}
     </>
   );
 
   const toggleDistrict = (id: BarcelonaDistrictId) =>
-    updateFilters((prev) => ({
-      ...prev,
-      districts: prev.districts.includes(id)
-        ? prev.districts.filter((d) => d !== id)
-        : [...prev.districts, id],
-    }));
+    updateFilters((prev) => toggleFilterValue(prev, 'districts', id));
 
   const districtLabel =
     filters.districts.length === 0
@@ -620,7 +637,7 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
             <CommandGroup>
               <CommandItem
                 value={g.anyDistrict}
-                onSelect={() => updateFilters((prev) => ({ ...prev, districts: [] }))}
+                onSelect={() => updateFilters((prev) => clearFilter(prev, 'districts'))}
                 className="h-10"
               >
                 <Check className={cn('h-4 w-4', filters.districts.length === 0 ? 'opacity-100' : 'opacity-0')} />
@@ -638,6 +655,31 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
             </CommandGroup>
           </CommandList>
         </Command>
+        {filters.districts.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-border p-2">
+            {filters.districts.map((id) => (
+              <Button
+                key={id}
+                variant="secondary"
+                size="sm"
+                onClick={() => toggleDistrict(id)}
+                aria-label={`${g.clearDistricts}: ${getDistrictName(id)}`}
+                className="h-7 gap-1 px-2 text-xs font-semibold"
+              >
+                {getDistrictName(id)}
+                <X className="h-3 w-3" aria-hidden="true" />
+              </Button>
+            ))}
+            <Button
+              variant="link"
+              size="sm"
+              className="ml-auto h-7 px-1 text-[13px]"
+              onClick={() => updateFilters((prev) => clearFilter(prev, 'districts'))}
+            >
+              {g.clearDistricts}
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -716,8 +758,7 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
                 open={open}
                 distance={distance}
                 active={activeCenter?.id === center.id}
-                inPdf={selectedSet.has(center.id)}
-                activeCategory={activeCategory}
+                activeCategories={activeCategories}
                 lang={lang}
                 g={g}
                 now={nowTick}
@@ -771,7 +812,7 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
       centers={sortedCenters}
       socialServices={filtered.socialServices}
       activeCenterId={activeCenter?.id ?? null}
-      activeCategory={activeCategory}
+      activeCategories={activeCategories}
       userLocation={userLocation}
       lang={lang}
       onSelectCenter={setActiveCenter}
@@ -837,7 +878,6 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
           >
             <Printer className="h-4 w-4" />
             <span className="hidden sm:inline">{g.printGuide}</span>
-            {filters.selected.length > 0 && <span className="tabular-nums text-primary">{filters.selected.length}</span>}
           </Button>
           <LanguageSwitcher lang={lang} onChange={changeLang} />
         </div>
@@ -884,6 +924,8 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
             {districtPicker}
           </div>
           <div
+            role="group"
+            aria-label={g.quickFiltersLabel}
             className={cn(
               'pointer-events-auto flex gap-1.5',
               isDesktop ? 'flex-wrap' : '-mx-2 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
@@ -981,8 +1023,6 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
       <CenterDetailDrawer
         center={activeCenter}
         lang={lang}
-        isSelectedForPdf={activeCenter ? selectedSet.has(activeCenter.id) : false}
-        onToggleSelectForPdf={toggleSelectedForPdf}
         onClose={() => setActiveCenter(null)}
         distanceMeters={activeCenter ? distanceById.get(activeCenter.id) ?? null : null}
       />
@@ -993,7 +1033,6 @@ export function StreetGuideApp({ embedded = false }: StreetGuideAppProps) {
         filterState={filters}
         allCenters={catalog?.centers ?? []}
         filteredCount={filtered.centers.length}
-        onToggleSelectForPdf={toggleSelectedForPdf}
         onClose={() => setPdfModalOpen(false)}
       />
     </div>

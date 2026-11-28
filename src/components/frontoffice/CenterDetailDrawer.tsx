@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Check, Globe, Mail, MapPin, Navigation, Phone, TrainFront, X } from 'lucide-react';
+import { Globe, Mail, MapPin, Navigation, Phone, TrainFront, X } from 'lucide-react';
 import type { PublicCenter, PublicService } from '@/backend/catalog/domain/types';
 import { getDistrictName } from '@/backend/shared/domain/value-objects/District';
 import type { Lang } from '@/backend/shared/domain/value-objects/Policies';
@@ -32,8 +32,6 @@ import { GuideIcon } from './GuideIcon';
 interface CenterDetailDrawerProps {
   center: PublicCenter | null;
   lang: Lang;
-  isSelectedForPdf: boolean;
-  onToggleSelectForPdf: (centerId: string) => void;
   onClose: () => void;
   /** Distancia desde la ubicación del usuario, si se conoce. */
   distanceMeters?: number | null;
@@ -168,8 +166,6 @@ type ExtraCopy = {
   closedDay: string;
   today: string;
   allDays24h: string;
-  addToPdf: string;
-  addedToPdf: string;
   contact: string;
 };
 
@@ -186,8 +182,6 @@ const EXTRA_COPY: Record<Lang, ExtraCopy> = {
     closedDay: 'Cerrado',
     today: 'hoy',
     allDays24h: 'Abierto 24 horas, todos los días',
-    addToPdf: 'Añadir a mi guía impresa (PDF)',
-    addedToPdf: 'Añadido a mi guía impresa (PDF)',
     contact: 'Contacto',
   },
   ca: {
@@ -202,8 +196,6 @@ const EXTRA_COPY: Record<Lang, ExtraCopy> = {
     closedDay: 'Tancat',
     today: 'avui',
     allDays24h: 'Obert 24 hores, tots els dies',
-    addToPdf: 'Afegir a la meva guia impresa (PDF)',
-    addedToPdf: 'Afegit a la meva guia impresa (PDF)',
     contact: 'Contacte',
   },
   en: {
@@ -218,8 +210,6 @@ const EXTRA_COPY: Record<Lang, ExtraCopy> = {
     closedDay: 'Closed',
     today: 'today',
     allDays24h: 'Open 24 hours, every day',
-    addToPdf: 'Add to my printed guide (PDF)',
-    addedToPdf: 'Added to my printed guide (PDF)',
     contact: 'Contact',
   },
 };
@@ -227,8 +217,6 @@ const EXTRA_COPY: Record<Lang, ExtraCopy> = {
 export function CenterDetailDrawer({
   center,
   lang,
-  isSelectedForPdf,
-  onToggleSelectForPdf,
   onClose,
   distanceMeters,
 }: CenterDetailDrawerProps) {
@@ -483,29 +471,9 @@ export function CenterDetailDrawer({
                 )}
               </div>
 
-              {/* Secundario: guía impresa y contacto */}
-              <div className="space-y-2 border-t border-border bg-arrels-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => onToggleSelectForPdf(center.id)}
-                  aria-pressed={isSelectedForPdf}
-                  className="h-auto min-h-11 w-full justify-start gap-3 whitespace-normal px-1 text-left text-sm font-normal text-arrels-ink hover:bg-background"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border-2 ${
-                      isSelectedForPdf
-                        ? 'border-arrels-ink bg-arrels-ink text-white'
-                        : 'border-arrels-ink/50 bg-background'
-                    }`}
-                  >
-                    {isSelectedForPdf && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
-                  </span>
-                  <span>{isSelectedForPdf ? extraCopy.addedToPdf : extraCopy.addToPdf}</span>
-                </Button>
-
-                {(center.publicEmail || center.publicWebsite) && (
+              {/* Secundario: contacto */}
+              {(center.publicEmail || center.publicWebsite) && (
+                <div className="border-t border-border bg-arrels-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
                   <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
                     <span className="sr-only">{extraCopy.contact}:</span>
                     {center.publicEmail && (
@@ -529,8 +497,8 @@ export function CenterDetailDrawer({
                       </a>
                     )}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </>
         )}
