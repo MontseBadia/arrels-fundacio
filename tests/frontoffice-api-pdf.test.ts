@@ -30,6 +30,8 @@ import {
 import { SqliteRevisionRepository } from '@/backend/infrastructure/persistence/sqlite/SqliteRevisionRepository';
 import { SqliteSnapshotRepository } from '@/backend/infrastructure/persistence/sqlite/SqliteSnapshotRepository';
 
+const REAL_EXCEL_PATH = path.resolve(process.cwd(), 'docs', 'local', 'BDD Recursos - Guia de carrer.xlsx');
+
 function extractPdfText(buf: Buffer): string {
   const raw = buf.toString('latin1');
   const lines: string[] = [];
@@ -336,7 +338,8 @@ describe('T3 · Frontoffice API pública y generador PDF en color con mapa y QR'
     expect(notModifiedRes.status).toBe(304);
   });
 
-  it('Catálogo público sobre el Excel real importado pesa menos de 200 KB y respeta invariantes', () => {
+  // El Excel real es privado (docs/local/ está en .gitignore): se omite si no está disponible.
+  it.skipIf(!existsSync(REAL_EXCEL_PATH))('Catálogo público sobre el Excel real importado pesa menos de 200 KB y respeta invariantes', () => {
     const memDb = createIsolatedMemoryDb();
     const centerRepo = new SqliteCenterRepository(memDb);
     const revisionRepo = new SqliteRevisionRepository(memDb);
@@ -347,7 +350,7 @@ describe('T3 · Frontoffice API pública y generador PDF en color con mapa y QR'
       centerRepo,
       revisionRepo,
       snapshotRepo
-    ).execute(path.resolve(process.cwd(), 'docs', 'BDD Recursos - Guia de carrer.xlsx'));
+    ).execute(REAL_EXCEL_PATH);
 
     const container = createFrontofficeContainer(memDb);
     const catalog = container.getPublicCatalogUseCase.execute();

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ImportLegacyExcelUseCase } from '@/backend/catalog/application/import/ImportLegacyExcelUseCase';
@@ -20,6 +21,8 @@ import {
   isServiceOpenAt,
   parseFreeTextSchedule,
 } from '@/backend/shared/domain/value-objects/Schedule';
+
+const REAL_EXCEL_PATH = path.resolve(process.cwd(), 'docs', 'local', 'BDD Recursos - Guia de carrer.xlsx');
 
 describe('T1 · Arquitectura Hexagonal + DDD, horarios, diff e importación Excel', () => {
   it('CenterAggregate.toPublicProjection excluye servicios de derivación obligatoria y campos internos', () => {
@@ -167,7 +170,8 @@ describe('T1 · Arquitectura Hexagonal + DDD, horarios, diff e importación Exce
     expect([r1, r2].sort(sortPendingRevisions)[0].id).toBe('r-large');
   });
 
-  it('ImportLegacyExcelUseCase importa el Excel real en SQLite derivando distritos y pendientes', () => {
+  // El Excel real es privado (docs/local/ está en .gitignore): se omite si no está disponible.
+  it.skipIf(!existsSync(REAL_EXCEL_PATH))('ImportLegacyExcelUseCase importa el Excel real en SQLite derivando distritos y pendientes', () => {
     const db = createIsolatedMemoryDb();
     const centerRepo = new SqliteCenterRepository(db);
     const revisionRepo = new SqliteRevisionRepository(db);
@@ -180,8 +184,7 @@ describe('T1 · Arquitectura Hexagonal + DDD, horarios, diff e importación Exce
       snapshotRepo
     );
 
-    const excelPath = path.resolve(process.cwd(), 'docs', 'BDD Recursos - Guia de carrer.xlsx');
-    const summary = useCase.execute(excelPath);
+    const summary = useCase.execute(REAL_EXCEL_PATH);
 
     expect(summary.totalRows).toBeGreaterThan(200);
     expect(summary.skippedTestRows).toBeGreaterThan(0);

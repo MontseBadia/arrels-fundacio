@@ -19,7 +19,7 @@ Feature: Fundación de dominio, horarios estructurados, diff y migración Excel 
     Then la propuesta con cambios en servicios y dirección obtiene mayor diffScore que una corrección menor de teléfono
 
   Scenario: Importador Excel normaliza recursos reales y deriva el distrito de Barcelona
-    Given el fichero real docs/BDD Recursos - Guia de carrer.xlsx
+    Given el fichero real docs/local/BDD Recursos - Guia de carrer.xlsx
     When se ejecuta el importador sobre SQLite
     Then se filtran las filas de prueba y se crean centros publicados de acceso directo con distrito válido de Barcelona
     And existen revisiones pendientes de revisión listas para validar en Backoffice

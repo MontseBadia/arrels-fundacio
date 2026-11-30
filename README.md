@@ -30,7 +30,7 @@ Set a unique `AUTH_SECRET` in `.env.local` for local backoffice use. Never use t
 npm run import:excel
 ```
 
-This imports `docs/BDD Recursos - Guia de carrer.xlsx` into the database selected by `DATABASE_PATH`. Back up any existing database before importing.
+This imports `docs/local/BDD Recursos - Guia de carrer.xlsx` into the database selected by `DATABASE_PATH`. Back up any existing database before importing.
 
 ## Configuration
 

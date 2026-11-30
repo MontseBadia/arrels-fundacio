@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { ImportLegacyExcelUseCase } from '@/backend/catalog/application/import/ImportLegacyExcelUseCase';
 import { XlsxSpreadsheetReader } from '@/backend/infrastructure/excel/XlsxSpreadsheetReader';
@@ -7,7 +8,11 @@ import { SqliteRevisionRepository } from '@/backend/infrastructure/persistence/s
 import { SqliteSnapshotRepository } from '@/backend/infrastructure/persistence/sqlite/SqliteSnapshotRepository';
 
 function main() {
-  const excelPath = path.resolve(process.cwd(), 'docs', 'BDD Recursos - Guia de carrer.xlsx');
+  const excelPath = path.resolve(process.cwd(), 'docs', 'local', 'BDD Recursos - Guia de carrer.xlsx');
+  if (!fs.existsSync(excelPath)) {
+    console.error(`No se encuentra el Excel en ${excelPath}. Cópialo a docs/local/ (carpeta privada, fuera de git).`);
+    process.exit(1);
+  }
   const db = getSqliteDb();
 
   const useCase = new ImportLegacyExcelUseCase(
