@@ -1,8 +1,8 @@
 # Referencias del Reto — Arrels Fundació (Hack the Map)
 
 ## Documentación local en el repositorio
-- Brief oficial del reto: [EN Hack-the-Map_Arrels-Challenge_Street-Guide_EN.pdf](file:///Users/alejandrogarciaserna/Documents/github/arrels-fundacio/docs/EN%20Hack-the-Map_Arrels-Challenge_Street-Guide_EN.pdf)
-- Exportación actual de Jotform (172 columnas, 222 envíos): [BDD Recursos - Guia de carrer.xlsx](file:///Users/alejandrogarciaserna/Documents/github/arrels-fundacio/docs/local/BDD%20Recursos%20-%20Guia%20de%20carrer.xlsx)
+- Brief oficial del reto: [EN Hack-the-Map_Arrels-Challenge_Street-Guide_EN.pdf](../../../../docs/EN%20Hack-the-Map_Arrels-Challenge_Street-Guide_EN.pdf)
+- Exportación actual de Jotform (172 columnas, 222 envíos): [BDD Recursos - Guia de carrer.xlsx](../../../../docs/local/BDD%20Recursos%20-%20Guia%20de%20carrer.xlsx)
 
 ## Enlaces y materiales de referencia
 - Web institucional de Arrels Fundació: https://www.arrelsfundacio.org/

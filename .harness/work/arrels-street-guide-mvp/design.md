@@ -2,9 +2,9 @@
 
 **Change ID**: `arrels-street-guide-mvp`  
 **Topics base**:
-- [domain-model](file:///Users/alejandrogarciaserna/Documents/github/arrels-fundacio/.harness/topics/domain-model/index.md)
-- [backoffice](file:///Users/alejandrogarciaserna/Documents/github/arrels-fundacio/.harness/topics/backoffice/index.md)
-- [frontoffice](file:///Users/alejandrogarciaserna/Documents/github/arrels-fundacio/.harness/topics/frontoffice/index.md)
+- [domain-model](../../../.harness/topics/domain-model/index.md)
+- [backoffice](../../../.harness/topics/backoffice/index.md)
+- [frontoffice](../../../.harness/topics/frontoffice/index.md)
 
 ---
 

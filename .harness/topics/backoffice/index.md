@@ -21,7 +21,7 @@ Espacio interno de gestión que sustituye el flujo actual (Jotform + Excel + Wor
 ## Capacidades de Fase 1
 
 ### 1. Migración Inicial desde el Excel
-- Importador determinista para [BDD Recursos - Guia de carrer.xlsx](file:///Users/alejandrogarciaserna/Documents/github/arrels-fundacio/docs/local/BDD%20Recursos%20-%20Guia%20de%20carrer.xlsx):
+- Importador determinista para [BDD Recursos - Guia de carrer.xlsx](../../../docs/local/BDD%20Recursos%20-%20Guia%20de%20carrer.xlsx):
   - Normaliza las 172 columnas al esquema `Center → Services[]` (incluyendo ubicaciones múltiples en servicios itinerantes).
   - Detecta/agrupa envíos duplicados y aísla filas de prueba para evitar contaminar la guía.
   - Calcula automáticamente el **distrito de Barcelona** desde las coordenadas (`Estat / Província`).

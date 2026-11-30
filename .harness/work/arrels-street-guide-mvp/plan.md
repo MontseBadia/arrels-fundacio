@@ -11,7 +11,7 @@
 ## Resultados Observables (WHAT)
 
 1. **Modelo Único e Importación Real**:
-   - Base de datos SQLite alimentada desde [BDD Recursos - Guia de carrer.xlsx](file:///Users/alejandrogarciaserna/Documents/github/arrels-fundacio/docs/local/BDD%20Recursos%20-%20Guia%20de%20carrer.xlsx), normalizando centros, servicios de acceso directo vs. derivación, horarios estructurados, políticas de mujeres/mascotas/cita y distrito de Barcelona derivado desde coordenadas.
+   - Base de datos SQLite alimentada desde [BDD Recursos - Guia de carrer.xlsx](../../../docs/local/BDD%20Recursos%20-%20Guia%20de%20carrer.xlsx), normalizando centros, servicios de acceso directo vs. derivación, horarios estructurados, políticas de mujeres/mascotas/cita y distrito de Barcelona derivado desde coordenadas.
    - Separación estricta entre versión publicada, borradores/propuestas pendientes e información interna.
 
 2. **Vertical Backoffice (`/backoffice`, `/actualizar/[token]`)**:
