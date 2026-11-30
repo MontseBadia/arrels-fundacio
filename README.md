@@ -1,6 +1,6 @@
 # Guía de Calle Barcelona
 
-An offline-first street guide for Barcelona, built by Arrels Fundació to help people find practical, direct-access services. The guide is available in Catalan and Spanish, works on mobile devices, and can generate print-ready PDFs.
+An offline-first street guide for Barcelona, built by our team to help people find practical, direct-access services. The guide is available in Catalan and Spanish, works on mobile devices, and can generate print-ready PDFs.
 
 > **Project status:** Phase 1 MVP / hackathon demo. Production hosting and operational handoff are not yet defined.
 
